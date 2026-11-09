@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { PresentationDeck, ThemeConfig } from '../types/presentation';
 import { ThreeCanvas } from './ThreeCanvas';
+import { ThemeDecor } from './ThemeDecor';
+import { themeCssVars, getResolved } from '../data/themes';
 import { getStockImageForSlide } from '../utils/stockImages';
 import {
   X,
@@ -126,7 +128,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
 
   // Render SVG Data Chart for Data Mode
   const renderDataChart = () => (
-    <div className="w-full h-full p-6 flex flex-col justify-between bg-stone-900/95 text-stone-100 rounded-3xl border border-stone-800">
+    <div className="vd-keep w-full h-full p-6 flex flex-col justify-between bg-stone-900/95 text-stone-100 rounded-3xl border border-stone-800">
       <div className="flex items-center justify-between pb-3 border-b border-stone-800 text-sm">
         <span className="font-semibold text-amber-400">Executive Data Synthesis</span>
         <span className="text-xs font-mono text-stone-400">Live Metric Trajectory</span>
@@ -259,9 +261,17 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     <div
       ref={containerRef}
       onMouseMove={handleMouseMove}
-      className="fixed inset-0 z-50 bg-[#161412] text-[#fbf9f5] flex flex-col justify-between overflow-hidden select-none"
-      style={{ cursor: laserActive ? 'none' : 'default' }}
+      className="vd-present fixed inset-0 z-50 flex flex-col justify-between overflow-hidden select-none"
+      data-titlecase={getResolved(theme).titleCase}
+      style={{
+        ...(themeCssVars(theme) as React.CSSProperties),
+        background: getResolved(theme).bgGradient,
+        color: getResolved(theme).textColor,
+        isolation: 'isolate',
+        cursor: laserActive ? 'none' : 'default',
+      }}
     >
+      <ThemeDecor theme={theme} />
       {/* Virtual Laser Pointer Dot */}
       {laserActive && (
         <div
@@ -355,7 +365,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                 className="absolute inset-0 w-full h-full object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/70 to-transparent" />
-              <div className="relative z-10 max-w-2xl p-8 rounded-3xl bg-stone-950/80 backdrop-blur-md border border-stone-800 shadow-2xl space-y-5">
+              <div className="vd-keep relative z-10 max-w-2xl p-8 rounded-3xl bg-stone-950/80 backdrop-blur-md border border-stone-800 shadow-2xl space-y-5">
                 <div className="font-mono text-xs uppercase tracking-widest text-amber-400">
                   {currentSlide.eyebrow}
                 </div>

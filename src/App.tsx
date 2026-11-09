@@ -11,6 +11,8 @@ import { VersionHistoryDrawer } from './components/VersionHistoryDrawer';
 import { CollaborationModal } from './components/CollaborationModal';
 import { DeviceSimulatorBar, DeviceMode } from './components/DeviceSimulatorBar';
 import { MobileRemoteView } from './components/MobileRemoteView';
+import { ThemePicker, ThemePreview } from './components/ThemePicker';
+import { getTheme } from './data/themes';
 import {
   Sparkles,
   Maximize2,
@@ -20,6 +22,8 @@ import {
   Plus,
   ArrowLeft,
   Check,
+  ListChecks,
+  X,
 } from 'lucide-react';
 
 export default function App() {
@@ -46,6 +50,8 @@ export default function App() {
   const [deviceMode, setDeviceMode] = useState<DeviceMode>('desktop');
   const [syncStatus, setSyncStatus] = useState<'synced' | 'syncing' | 'saved'>('synced');
   const [isAiEnhancing, setIsAiEnhancing] = useState(false);
+  const [isThemePickerOpen, setIsThemePickerOpen] = useState(false);
+  const [showChecklist, setShowChecklist] = useState(true);
 
   // Version Snapshots history
   const [versions, setVersions] = useState<VersionSnapshot[]>(() => {
@@ -111,7 +117,7 @@ export default function App() {
     },
   ]);
 
-  const activeTheme: ThemeConfig = THEMES[deck.theme] || THEMES.cashmere;
+  const activeTheme: ThemeConfig = THEMES[deck.theme] || getTheme(deck.theme);
   const currentSlide = deck.slides[activeSlideIndex] || deck.slides[0];
 
   // Auto-Save engine to localStorage
@@ -231,6 +237,7 @@ export default function App() {
     setVersions((prev) => [newSnapshot, ...prev]);
     setDeck(newDeck);
     setActiveSlideIndex(0);
+    setShowChecklist(true);
     setCurrentView('studio'); // Smoothly transition into the presentation studio!
   };
 
@@ -360,19 +367,17 @@ export default function App() {
             <span className="hidden sm:inline">AI Studio</span>
           </button>
 
-          {/* Theme Palette Dropdown */}
-          <select
-            value={deck.theme}
-            onChange={(e) => setDeck((prev) => ({ ...prev, theme: e.target.value }))}
-            className="bg-white border border-stone-200 rounded-lg px-2 py-1.5 text-xs text-stone-700 focus:outline-none hidden md:block shadow-2xs"
-            title="Theme Palette"
+          {/* Theme gallery (100 themes) */}
+          <button
+            onClick={() => setIsThemePickerOpen(true)}
+            className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-xs text-stone-700 shadow-2xs"
+            title="Change theme (100 themes)"
           >
-            {Object.values(THEMES).map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+            <div className="w-10">
+              <ThemePreview theme={activeTheme} />
+            </div>
+            <span className="hidden md:inline font-medium">{activeTheme.paletteName || 'Theme'}</span>
+          </button>
 
           {/* Version History */}
           <button
@@ -414,6 +419,24 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      {/* Prompt checklist: shows how the deck followed the user's instructions */}
+      {showChecklist && deck.requirements && deck.requirements.checks?.length > 0 && (
+        <div className="px-4 py-2 bg-emerald-50 border-b border-emerald-200 text-xs text-emerald-900 flex items-start gap-3 shrink-0">
+          <ListChecks className="w-4 h-4 mt-0.5 shrink-0 text-emerald-700" />
+          <div className="flex flex-wrap gap-x-4 gap-y-1 flex-1">
+            <span className="font-semibold">Prompt check:</span>
+            {deck.requirements.checks.map((c, i) => (
+              <span key={i} className={c.passed ? 'text-emerald-800' : 'text-amber-800'}>
+                {c.passed ? '✓' : '⚠'} {c.label}
+              </span>
+            ))}
+          </div>
+          <button onClick={() => setShowChecklist(false)} className="p-0.5 rounded hover:bg-emerald-100" title="Hide">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Main Workspace Body */}
       <div className="flex-1 flex overflow-hidden">
@@ -491,6 +514,13 @@ export default function App() {
         onRestoreVersion={handleRestoreVersion}
         onCreateMilestone={handleCreateMilestone}
         onImportBackup={handleImportBackup}
+      />
+
+      <ThemePicker
+        isOpen={isThemePickerOpen}
+        selectedId={deck.theme}
+        onSelect={(id) => setDeck((prev) => ({ ...prev, theme: id, updatedAt: Date.now() }))}
+        onClose={() => setIsThemePickerOpen(false)}
       />
 
       {/* Collaboration & Sharing Modal */}

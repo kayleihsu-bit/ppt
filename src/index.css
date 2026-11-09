@@ -31,3 +31,97 @@
   backdrop-filter: blur(12px);
   border: 1px solid rgba(56, 189, 248, 0.15);
 }
+
+/* =====================================================================
+   100-THEME ENGINE
+   Every slide frame gets class "vd-slide" plus CSS variables from
+   src/data/themes.ts (themeCssVars). These rules re-map the Tailwind
+   colour classes used inside slides onto the active theme, so the same
+   layout code renders correctly in light, dark, serif, bold, etc.
+   Elements inside ".vd-keep" (dark photo overlays, charts) are left alone.
+   These rules are unlayered, so they win over Tailwind's utility layer.
+   ===================================================================== */
+.vd-slide {
+  isolation: isolate;
+  color: var(--vd-text);
+  font-family: var(--vd-body-font);
+  border-radius: var(--vd-frame-radius) !important;
+  border-color: var(--vd-border) !important;
+}
+.vd-slide .font-sans:not(.vd-keep *) { font-family: var(--vd-body-font); }
+.vd-slide .font-serif:not(.vd-keep *) {
+  font-family: var(--vd-heading-font);
+  font-weight: var(--vd-heading-weight);
+}
+.vd-slide[data-titlecase='upper'] textarea.font-serif:not(.vd-keep *),
+.vd-slide[data-titlecase='upper'] h1.font-serif:not(.vd-keep *),
+.vd-slide[data-titlecase='upper'] h2.font-serif:not(.vd-keep *) {
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+/* Text colours */
+.vd-slide [class*='text-stone-9']:not(.vd-keep *),
+.vd-slide [class*='text-stone-8']:not(.vd-keep *) { color: var(--vd-text); }
+.vd-slide [class*='text-stone-7']:not(.vd-keep *),
+.vd-slide [class*='text-stone-6']:not(.vd-keep *),
+.vd-slide [class*='text-stone-5']:not(.vd-keep *),
+.vd-slide [class*='text-stone-4']:not(.vd-keep *) { color: var(--vd-muted); }
+.vd-slide [class*='text-amber-']:not(.vd-keep *) { color: var(--vd-accent); }
+
+/* Surfaces & cards */
+.vd-slide [class*='bg-white']:not(.vd-keep, .vd-keep *) { background-color: var(--vd-surface); }
+.vd-slide [class*='bg-stone-50']:not(.vd-keep, .vd-keep *),
+.vd-slide [class*='bg-stone-100']:not(.vd-keep, .vd-keep *) { background-color: var(--vd-surface-2); }
+.vd-slide [class*='bg-amber-50']:not(.vd-keep, .vd-keep *),
+.vd-slide [class*='bg-amber-100']:not(.vd-keep, .vd-keep *) { background-color: var(--vd-accent-soft); }
+.vd-slide [class~='bg-amber-500']:not(.vd-keep, .vd-keep *),
+.vd-slide [class~='bg-amber-600']:not(.vd-keep, .vd-keep *) { background-color: var(--vd-accent); color: var(--vd-on-accent); }
+.vd-slide [class*='border-stone-']:not(.vd-keep, .vd-keep *) { border-color: var(--vd-border); }
+.vd-slide [class*='border-amber-']:not(.vd-keep, .vd-keep *) { border-color: var(--vd-accent-border); }
+.vd-slide [class*='rounded-xl']:not(.vd-keep, .vd-keep *),
+.vd-slide [class*='rounded-2xl']:not(.vd-keep, .vd-keep *),
+.vd-slide [class*='rounded-3xl']:not(.vd-keep, .vd-keep *) { border-radius: var(--vd-radius); }
+.vd-slide input, .vd-slide textarea { color: inherit; }
+.vd-slide select { background-color: var(--vd-surface); color: var(--vd-text); }
+
+/* Card style per layout family */
+.vd-slide[data-card='flat'] [class*='shadow']:not(.vd-keep, .vd-keep *) { box-shadow: none; }
+.vd-slide[data-card='outline'] [class*='bg-white']:not(.vd-keep, .vd-keep *) {
+  background-color: transparent;
+  border-width: 1.5px;
+  box-shadow: none;
+}
+.vd-slide[data-card='shadow'] [class*='bg-white'][class*='border']:not(.vd-keep, .vd-keep *) {
+  box-shadow: 0 10px 25px -10px rgba(0, 0, 0, 0.25);
+  border-color: transparent;
+}
+.vd-slide[data-card='glass'] [class*='bg-white']:not(.vd-keep, .vd-keep *) {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.vd-slide[data-dark='true'] [class*='bg-gradient-to-t']:not(.vd-keep *) { opacity: 0.7; }
+
+/* Decor layer sits behind slide content */
+.vd-decor { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+
+/* Presentation mode: same idea, but mapping the dark presenter palette */
+.vd-present { font-family: var(--vd-body-font); }
+.vd-present .font-serif:not(.vd-keep *) { font-family: var(--vd-heading-font); font-weight: var(--vd-heading-weight); }
+.vd-present[data-titlecase='upper'] h1:not(.vd-keep *) { text-transform: uppercase; letter-spacing: 0.02em; }
+.vd-present [class*='text-white']:not(.vd-keep *),
+.vd-present [class*='text-stone-100']:not(.vd-keep *),
+.vd-present [class*='text-stone-200']:not(.vd-keep *) { color: var(--vd-text); }
+.vd-present [class*='text-stone-3']:not(.vd-keep *),
+.vd-present [class*='text-stone-4']:not(.vd-keep *),
+.vd-present [class*='text-stone-5']:not(.vd-keep *) { color: var(--vd-muted); }
+.vd-present [class*='text-amber-']:not(.vd-keep *) { color: var(--vd-accent); }
+.vd-present [class*='text-stone-950']:not(.vd-keep *) { color: var(--vd-on-accent); }
+.vd-present [class*='bg-stone-9']:not(.vd-keep, .vd-keep *),
+.vd-present [class*='bg-stone-8']:not(.vd-keep, .vd-keep *) { background-color: var(--vd-surface); }
+.vd-present [class*='bg-amber-400']:not(.vd-keep, .vd-keep *) { background-color: var(--vd-accent); }
+.vd-present [class*='bg-amber-400/']:not(.vd-keep, .vd-keep *) { background-color: var(--vd-accent-soft); }
+.vd-present [class*='border-stone-']:not(.vd-keep, .vd-keep *) { border-color: var(--vd-border); }
+.vd-present [class*='border-amber-']:not(.vd-keep, .vd-keep *) { border-color: var(--vd-accent-border); }
+.vd-present [class*='rounded-2xl']:not(.vd-keep, .vd-keep *),
+.vd-present [class*='rounded-3xl']:not(.vd-keep, .vd-keep *) { border-radius: var(--vd-radius); }

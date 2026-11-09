@@ -1,55 +1,9 @@
+import { THEME_MAP } from './themes';
 import { PresentationDeck, ThemeConfig } from '../types/presentation';
 
-export const THEMES: Record<string, ThemeConfig> = {
-  cashmere: {
-    id: 'cashmere',
-    name: 'Warm Cashmere & Cream',
-    accent: '#d97706', // warm amber-600
-    accentGlow: 'rgba(217, 119, 6, 0.15)',
-    bgGradient: 'radial-gradient(ellipse at 60% 40%, #fdfbf7 0%, #f5f0e8 60%, #ece5d8 100%)',
-    surfaceBg: 'rgba(255, 255, 255, 0.85)',
-    cardBorder: 'rgba(215, 204, 185, 0.5)',
-    textColor: '#292524',
-    ambientLight: '#fef3c7',
-    keyLight: '#ffedd5',
-  },
-  sage: {
-    id: 'sage',
-    name: 'Eucalyptus & Soft Linen',
-    accent: '#059669', // emerald/sage
-    accentGlow: 'rgba(5, 150, 105, 0.15)',
-    bgGradient: 'radial-gradient(ellipse at 60% 40%, #fbfdfc 0%, #edf5f0 60%, #e0ece4 100%)',
-    surfaceBg: 'rgba(255, 255, 255, 0.85)',
-    cardBorder: 'rgba(167, 196, 178, 0.45)',
-    textColor: '#1f2937',
-    ambientLight: '#ecfdf5',
-    keyLight: '#d1fae5',
-  },
-  blush: {
-    id: 'blush',
-    name: 'Petal Rose & Champagne',
-    accent: '#e11d48', // soft rose
-    accentGlow: 'rgba(225, 29, 72, 0.12)',
-    bgGradient: 'radial-gradient(ellipse at 60% 40%, #fffbfb 0%, #fdf2f2 60%, #fce7e7 100%)',
-    surfaceBg: 'rgba(255, 255, 255, 0.88)',
-    cardBorder: 'rgba(253, 205, 211, 0.5)',
-    textColor: '#33272b',
-    ambientLight: '#ffe4e6',
-    keyLight: '#fff1f2',
-  },
-  lavender: {
-    id: 'lavender',
-    name: 'Morning Mist & Lilac',
-    accent: '#7c3aed', // soft purple
-    accentGlow: 'rgba(124, 58, 237, 0.12)',
-    bgGradient: 'radial-gradient(ellipse at 60% 40%, #fcfbfe 0%, #f5f0fa 60%, #eae2f3 100%)',
-    surfaceBg: 'rgba(255, 255, 255, 0.85)',
-    cardBorder: 'rgba(221, 204, 238, 0.5)',
-    textColor: '#2c2538',
-    ambientLight: '#f3e8ff',
-    keyLight: '#fae8ff',
-  },
-};
+// All 100 themes (10 layout families x 10 palettes). The original four ids
+// (cashmere, sage, blush, lavender) are kept inside the Elegant Serif family.
+export const THEMES: Record<string, ThemeConfig> = THEME_MAP;
 
 export const INITIAL_DECK: PresentationDeck = {
   id: 'deck-lumina-harmony',

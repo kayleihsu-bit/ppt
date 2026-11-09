@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { Slide, SlideLayout, ThemeConfig, ThreeArchetype, PresentationDeck } from '../types/presentation';
 import { ThreeCanvas } from './ThreeCanvas';
+import { ThemeDecor } from './ThemeDecor';
+import { themeCssVars, getResolved } from '../data/themes';
+import { searchImages, ImageResult } from '../utils/imageSearchClient';
 import { getStockImageForSlide, CURATED_STOCK_PHOTOS, ALL_STOCK_PHOTOS } from '../utils/stockImages';
 import {
   LayoutTemplate,
@@ -45,6 +48,33 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [showPhotoPicker, setShowPhotoPicker] = useState(false);
   const [customSearchQuery, setCustomSearchQuery] = useState(slide.imageSearchQuery || '');
+  const [webResults, setWebResults] = useState<ImageResult[]>([]);
+  const [isSearchingWeb, setIsSearchingWeb] = useState(false);
+  const [webSearchError, setWebSearchError] = useState<string | null>(null);
+  const resolvedTheme = getResolved(theme);
+
+  const runWebSearch = async (q: string) => {
+    const query = q.trim() || slide.imageSearchQuery || slide.title;
+    if (!query) return;
+    setIsSearchingWeb(true);
+    setWebSearchError(null);
+    try {
+      const results = await searchImages(query, 12);
+      setWebResults(results);
+      if (results.length === 0) setWebSearchError('No photos found online for that search. Try different words.');
+    } catch (err: any) {
+      setWebSearchError(err?.message || 'Image search failed.');
+    } finally {
+      setIsSearchingWeb(false);
+    }
+  };
+
+  const openPhotoPicker = () => {
+    const q = slide.imageSearchQuery || slide.title;
+    setCustomSearchQuery(q);
+    setShowPhotoPicker(true);
+    runWebSearch(q);
+  };
 
   // Layout selection options satisfying Rule 5
   const layouts: { id: SlideLayout; label: string; icon: string }[] = [
@@ -83,18 +113,19 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
   const visualMode = slide.visualMode || (slide.layout === 'chart-metric' ? 'data-diagram' : 'stock-image');
 
   // Palette from design system or theme fallback (Rule 1)
+  // The selected theme is the source of truth for colours (so switching themes always works)
   const designSystem = deck?.designSystem;
-  const palette = designSystem?.palette || {
-    primary: '#1e293b',
-    secondary: '#64748b',
-    accent: theme.accent,
-    surface: '#ffffff',
-    text: theme.textColor,
+  const palette = {
+    primary: resolvedTheme.textColor,
+    secondary: resolvedTheme.muted,
+    accent: resolvedTheme.accent,
+    surface: resolvedTheme.surface,
+    text: resolvedTheme.textColor,
   };
 
   // Render SVG Data Chart for Rule 5 ("Charts, diagrams and icons when they communicate better than photography")
   const renderDataChart = () => (
-    <div className="w-full h-full p-4 flex flex-col justify-between bg-stone-900/90 text-stone-100 rounded-2xl border border-stone-800">
+    <div className="vd-keep w-full h-full p-4 flex flex-col justify-between bg-stone-900/90 text-stone-100 rounded-2xl border border-stone-800">
       <div className="flex items-center justify-between pb-2 border-b border-stone-800 text-xs">
         <div className="flex items-center gap-1.5 font-medium text-amber-400">
           <BarChart3 className="w-4 h-4" />
@@ -205,7 +236,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
       {/* Change Photo Trigger */}
       {visualMode === 'stock-image' && !isReadOnly && (
         <button
-          onClick={() => setShowPhotoPicker(true)}
+          onClick={openPhotoPicker}
           className="absolute top-2.5 right-2.5 z-20 px-2 py-1 bg-white/95 hover:bg-white border border-stone-200 rounded-full text-[10px] font-sans text-stone-600 hover:text-stone-900 shadow-xs flex items-center gap-1 transition-all pointer-events-auto"
           title="Select or search specific stock photo"
         >
@@ -265,7 +296,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
           {slide.visualSubject || currentImageCaption || (visualMode === 'stock-image' ? 'Topic Visual' : visualMode === 'data-diagram' ? 'Metric Synthesis' : `3D ${slide.threeArchetype}`)}
         </span>
         <span className="font-mono text-[9px] text-amber-700 uppercase">
-          {visualMode === 'stock-image' ? '16:9 Stock' : visualMode === 'data-diagram' ? 'Diagram' : '3D Geometry'}
+          {visualMode === 'stock-image' ? (slide.imageCredit ? `Photo: ${slide.imageCredit}` : '16:9 Stock') : visualMode === 'data-diagram' ? 'Diagram' : '3D Geometry'}
         </span>
       </div>
     </div>
@@ -301,7 +332,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
           {/* 3-5 Color Palette Swatches (Rule 1) */}
           <div
             className="hidden md:flex items-center gap-1 px-2.5 py-1 rounded-full bg-stone-100/90 border border-stone-200/80 text-[10px] text-stone-600 font-sans"
-            title={`Design System: ${designSystem?.name || 'Curated Editorial Suite'}`}
+            title={`Theme: ${resolvedTheme.name}${designSystem?.name ? ` · ${designSystem.name}` : ''}`}
           >
             <Palette className="w-3 h-3 text-stone-500 mr-1" />
             <span className="font-medium mr-1.5">Palette:</span>
@@ -368,9 +399,13 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
       {/* Main Slide Presentation Stage: 16:9 Aspect Ratio Frame */}
       <div className="flex-1 relative flex items-center justify-center p-3 sm:p-5 overflow-hidden">
         <div
-          className="relative w-full max-w-5xl aspect-[16/9] rounded-3xl border border-stone-200/90 shadow-xl overflow-hidden flex flex-col justify-between p-6 sm:p-8"
-          style={{ background: theme.bgGradient }}
+          className="vd-slide relative w-full max-w-5xl aspect-[16/9] rounded-3xl border border-stone-200/90 shadow-xl overflow-hidden flex flex-col justify-between p-6 sm:p-8"
+          data-card={resolvedTheme.cardStyle}
+          data-titlecase={resolvedTheme.titleCase}
+          data-dark={resolvedTheme.isDark ? 'true' : 'false'}
+          style={{ ...(themeCssVars(theme) as React.CSSProperties), background: resolvedTheme.bgGradient }}
         >
+          <ThemeDecor theme={theme} />
           {/* Header Bar inside Slide: Eyebrow + Slide counter */}
           <div className="flex items-center justify-between pb-2 z-10 shrink-0">
             <input
@@ -382,7 +417,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
               placeholder="01 / SECTION TITLE"
             />
             <span className="text-[11px] font-sans text-stone-400">
-              VividDeck • 16:9 Widescreen
+              {resolvedTheme.familyName || 'VividDeck'} • {resolvedTheme.paletteName || '16:9'}
             </span>
           </div>
 
@@ -398,7 +433,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
               <div className="absolute inset-0 bg-gradient-to-r from-stone-950/85 via-stone-950/60 to-transparent" />
 
               {/* High-contrast solid readable card overlay (Zero text overlap - Rule 8) */}
-              <div className="relative z-10 max-w-xl p-6 sm:p-8 ml-6 rounded-2xl bg-stone-950/80 backdrop-blur-md border border-stone-700 shadow-2xl space-y-4">
+              <div className="vd-keep relative z-10 max-w-xl p-6 sm:p-8 ml-6 rounded-2xl bg-stone-950/80 backdrop-blur-md border border-stone-700 shadow-2xl space-y-4">
                 <textarea
                   disabled={isReadOnly}
                   rows={2}
@@ -892,48 +927,80 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
               </button>
             </div>
 
-            {/* Content Specific Search Query Input (Rule 3) */}
-            <div className="p-3 bg-stone-100/80 rounded-2xl border border-stone-200 space-y-2">
+            {/* Live web photo search (Pexels / Unsplash / Openverse / Wikimedia via the server) */}
+            <div className="p-3 bg-stone-100/80 rounded-2xl border border-stone-200 space-y-3">
               <div className="flex items-center justify-between text-xs font-medium text-stone-700">
                 <span className="flex items-center gap-1.5">
                   <Search className="w-3.5 h-3.5 text-amber-600" />
-                  Specific Content Search Query:
+                  Search stock photos online
                 </span>
-                <span className="text-[10px] text-stone-400 font-mono">Rule 3 Enforced</span>
+                <span className="text-[10px] text-stone-400">Free-to-use photos with credit</span>
               </div>
-              <div className="flex items-center gap-2">
+              <form
+                className="flex items-center gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runWebSearch(customSearchQuery);
+                }}
+              >
                 <input
                   type="text"
                   value={customSearchQuery}
                   onChange={(e) => setCustomSearchQuery(e.target.value)}
-                  placeholder="e.g. precision robotics clean lighting lab"
+                  placeholder="e.g. team meeting in modern office"
                   className="flex-1 bg-white border border-stone-300 rounded-xl px-3 py-1.5 text-xs text-stone-800 focus:outline-none focus:border-amber-400"
                 />
                 <button
-                  onClick={() => {
-                    const matched = getStockImageForSlide(
-                      slide.title,
-                      slide.eyebrow,
-                      slide.content,
-                      0,
-                      undefined,
-                      customSearchQuery,
-                      slide.visualSubject
-                    );
-                    onUpdateSlide({
-                      imageSearchQuery: customSearchQuery,
-                      imageUrl: matched.url,
-                      imageCaption: matched.caption,
-                      imageKeyword: matched.alt,
-                      visualMode: 'stock-image',
-                    });
-                    setShowPhotoPicker(false);
-                  }}
-                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-medium transition-all shadow-xs"
+                  type="submit"
+                  disabled={isSearchingWeb}
+                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-medium transition-all shadow-xs disabled:opacity-50"
                 >
-                  Apply Match
+                  {isSearchingWeb ? 'Searching...' : 'Search'}
                 </button>
-              </div>
+              </form>
+
+              {webSearchError && <p className="text-[11px] text-red-700">{webSearchError}</p>}
+
+              {isSearchingWeb && webResults.length === 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div key={i} className="aspect-[16/9] rounded-xl bg-stone-200 animate-pulse" />
+                  ))}
+                </div>
+              )}
+
+              {webResults.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {webResults.map((photo) => (
+                    <button
+                      key={photo.url}
+                      onClick={() => {
+                        onUpdateSlide({
+                          imageUrl: photo.url,
+                          imageCaption: photo.alt,
+                          imageKeyword: photo.alt,
+                          imageCredit: photo.credit,
+                          imageSource: photo.source,
+                          imageLink: photo.link,
+                          imageSearchQuery: customSearchQuery,
+                          visualMode: 'stock-image',
+                        });
+                        setShowPhotoPicker(false);
+                      }}
+                      className={`group relative aspect-[16/9] rounded-xl overflow-hidden border transition-all text-left ${
+                        currentImageUrl === photo.url ? 'border-amber-500 ring-2 ring-amber-300' : 'border-stone-200 hover:border-amber-300'
+                      }`}
+                    >
+                      <img src={photo.thumb || photo.url} alt={photo.alt} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                      <div className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-stone-900/90 to-transparent">
+                        <p className="text-[9px] text-white font-sans truncate">
+                          {photo.credit ? `${photo.credit} · ` : ''}{photo.source}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Custom URL Input */}
@@ -952,8 +1019,9 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
               </div>
             </div>
 
-            {/* Curated Categorized Gallery */}
+            {/* Curated Categorized Gallery (built-in library, works offline) */}
             <div className="space-y-4 pt-2">
+              <div className="text-xs font-semibold text-stone-500 uppercase tracking-wider">Built-in photo library</div>
               {Object.entries(CURATED_STOCK_PHOTOS).map(([category, photos]) => (
                 <div key={category} className="space-y-2">
                   <span className="text-xs font-serif font-bold text-stone-800 capitalize tracking-wide">
@@ -968,6 +1036,8 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                             imageUrl: photo.url,
                             imageCaption: photo.caption,
                             imageKeyword: photo.alt,
+                            imageCredit: 'Unsplash',
+                            imageSource: 'Unsplash',
                             visualMode: 'stock-image',
                           });
                           setShowPhotoPicker(false);
