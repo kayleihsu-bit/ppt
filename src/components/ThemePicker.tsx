@@ -1,14 +1,30 @@
 import React, { useMemo, useState } from 'react';
-import { X, Search, Check, Palette } from 'lucide-react';
+import { X, Search, Check, Palette, Wand2 } from 'lucide-react';
 import { ThemeConfig } from '../types/presentation';
-import { THEME_FAMILIES, THEME_LIST, getResolved, rgba } from '../data/themes';
+import { THEME_FAMILIES, THEME_LIST, getResolved, rgba, AUTO_THEME_ID } from '../data/themes';
 
 interface ThemePickerProps {
   isOpen: boolean;
   selectedId: string;
   onSelect: (themeId: string) => void;
   onClose: () => void;
+  /** Show the "Match my topic" option (prompt screen) */
+  allowAuto?: boolean;
+  /** Topic-matched theme designed for the current deck (studio) */
+  customTheme?: ThemeConfig | null;
 }
+
+/** Tile shown for the "Match my topic" automatic theme. */
+export const AutoThemeTile: React.FC<{ className?: string }> = ({ className = '' }) => (
+  <div
+    className={`relative w-full aspect-[16/9] overflow-hidden rounded-lg flex items-center justify-center ${className}`}
+    style={{ background: 'linear-gradient(135deg, #0b4f8a 0%, #1ca3c7 25%, #14532d 50%, #a3e635 70%, #f59e0b 85%, #9f1239 100%)' }}
+  >
+    <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-white/90 text-[10px] font-semibold text-stone-800 shadow-sm">
+      <Wand2 className="w-3 h-3" /> Auto
+    </div>
+  </div>
+);
 
 /** Small 16:9 preview that shows the theme's colours, fonts and card style. */
 export const ThemePreview: React.FC<{ theme: ThemeConfig; className?: string }> = ({ theme, className = '' }) => {
@@ -78,7 +94,7 @@ export const ThemePreview: React.FC<{ theme: ThemeConfig; className?: string }> 
   );
 };
 
-export const ThemePicker: React.FC<ThemePickerProps> = ({ isOpen, selectedId, onSelect, onClose }) => {
+export const ThemePicker: React.FC<ThemePickerProps> = ({ isOpen, selectedId, onSelect, onClose, allowAuto = false, customTheme = null }) => {
   const [family, setFamily] = useState<string>('all');
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'all' | 'light' | 'dark'>('all');
@@ -167,6 +183,47 @@ export const ThemePicker: React.FC<ThemePickerProps> = ({ isOpen, selectedId, on
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+          {(allowAuto || customTheme) && family === 'all' && !query && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+              {allowAuto && (
+                <button
+                  onClick={() => {
+                    onSelect(AUTO_THEME_ID);
+                    onClose();
+                  }}
+                  className={`flex items-center gap-3 text-left rounded-2xl p-2 border-2 transition-all ${selectedId === AUTO_THEME_ID ? 'border-amber-500 bg-amber-50' : 'border-stone-200 hover:border-stone-300 bg-white'}`}
+                >
+                  <div className="w-28 shrink-0">
+                    <AutoThemeTile />
+                  </div>
+                  <div>
+                    <div className="text-sm font-semibold text-stone-900">Match my topic (recommended)</div>
+                    <div className="text-xs text-stone-500">
+                      Colours, fonts, layout style and background icons are designed from your prompt: ocean → blues, forest → greens. Colours you name in the prompt always win.
+                    </div>
+                  </div>
+                </button>
+              )}
+              {customTheme && (
+                <button
+                  onClick={() => {
+                    onSelect(customTheme.id);
+                    onClose();
+                  }}
+                  className={`flex items-center gap-3 text-left rounded-2xl p-2 border-2 transition-all ${selectedId === customTheme.id ? 'border-amber-500 bg-amber-50' : 'border-stone-200 hover:border-stone-300 bg-white'}`}
+                >
+                  <div className="w-28 shrink-0">
+                    <ThemePreview theme={customTheme} />
+                  </div>
+                  <div>
+                    <div className="text-sm font-semibold text-stone-900">Your topic theme: {customTheme.paletteName}</div>
+                    <div className="text-xs text-stone-500">Designed for this deck's topic · {customTheme.familyName}</div>
+                  </div>
+                </button>
+              )}
+            </div>
+          )}
+
           {filtered.length === 0 ? (
             <div className="text-center text-sm text-stone-500 py-12">No themes match your search.</div>
           ) : (

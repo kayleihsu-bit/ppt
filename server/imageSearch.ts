@@ -51,11 +51,11 @@ function stripHtml(s: string): string {
   return (s || '').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
 }
 
-async function searchPexels(q: string, n: number): Promise<ImageResult[]> {
+async function searchPexels(q: string, n: number, color?: string | null): Promise<ImageResult[]> {
   const key = process.env.PEXELS_API_KEY;
   if (!key) return [];
   const data = await fetchJson(
-    `https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=${Math.min(n, 30)}&orientation=landscape`,
+    `https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=${Math.min(n, 30)}&orientation=landscape${color ? `&color=${encodeURIComponent(color)}` : ''}`,
     { Authorization: key }
   );
   return (data.photos || []).map((p: any) => ({
@@ -156,14 +156,16 @@ function searchLibrary(q: string, n: number): ImageResult[] {
 }
 
 /** Search all providers until we have `count` unique landscape photos. */
-export async function searchImages(rawQuery: string, count = 12): Promise<ImageResult[]> {
+export async function searchImages(rawQuery: string, count = 12, opts: { color?: string | null } = {}): Promise<ImageResult[]> {
   const q = simplifyQuery(rawQuery) || rawQuery.trim();
   if (!q) return [];
-  const cacheKey = `${q}|${count}`;
+  const cacheKey = `${q}|${count}|${opts.color || ''}`;
   const hit = cache.get(cacheKey);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.results;
 
   const providers: [string, (q: string, n: number) => Promise<ImageResult[]>][] = [
+    // Colour-matched Pexels results first (so photos share the theme's colours), then normal results
+    ...(opts.color ? ([['pexels-color', (qq: string, nn: number) => searchPexels(qq, Math.min(4, nn), opts.color)]] as [string, (q: string, n: number) => Promise<ImageResult[]>][]) : []),
     ['pexels', searchPexels],
     ['unsplash', searchUnsplash],
     ['openverse', searchOpenverse],
@@ -215,7 +217,8 @@ export async function searchImages(rawQuery: string, count = 12): Promise<ImageR
 /** Pick one unique, relevant photo per slide (no photo is reused within a deck). */
 export async function resolveDeckImages(
   slides: { title: string; eyebrow?: string; content?: string; imageSearchQuery?: string; visualSubject?: string }[],
-  topic: string
+  topic: string,
+  opts: { photoColor?: string | null } = {}
 ): Promise<(ImageResult & { caption: string })[]> {
   const queries = slides.map((s) => s.imageSearchQuery || s.visualSubject || `${s.title} ${topic}`);
 
@@ -226,7 +229,7 @@ export async function resolveDeckImages(
     while (next < slides.length) {
       const i = next++;
       try {
-        candidates[i] = await searchImages(queries[i], 8);
+        candidates[i] = await searchImages(queries[i], 8, { color: opts.photoColor });
         if (candidates[i].length < 2 && slides[i].title) {
           candidates[i] = candidates[i].concat(await searchImages(`${slides[i].title} ${simplifyQuery(topic, 2)}`, 6));
         }

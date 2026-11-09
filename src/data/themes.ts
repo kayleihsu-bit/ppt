@@ -324,6 +324,20 @@ export function rgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+export function mixHex(a: string, b: string, t: number): string {
+  const [r1, g1, b1] = hexToRgb(a);
+  const [r2, g2, b2] = hexToRgb(b);
+  const c = [r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t];
+  return '#' + c.map((x) => Math.round(x).toString(16).padStart(2, '0')).join('');
+}
+
+/** A set of distinct, theme-coloured series colours for charts. */
+export function chartColors(accent: string, text: string, bg: string, n: number): string[] {
+  // Accent first, then shades of the theme's own text colour (e.g. navy for ocean), then soft accent tints
+  const base = [accent, mixHex(text, bg, 0.2), mixHex(text, bg, 0.5), mixHex(accent, bg, 0.45), mixHex(text, bg, 0.72), mixHex(accent, text, 0.45), mixHex(accent, bg, 0.7), mixHex(text, bg, 0.35)];
+  return Array.from({ length: n }, (_, i) => base[i % base.length]);
+}
+
 export function luminance(hex: string): number {
   const [r, g, b] = hexToRgb(hex).map((v) => {
     const c = v / 255;
@@ -344,6 +358,39 @@ function buildGradient(kind: ThemeFamily['gradient'], bg: string, bg2: string): 
     default:
       return `radial-gradient(ellipse at 60% 40%, ${bg} 0%, ${bg} 35%, ${bg2} 100%)`;
   }
+}
+
+export interface CustomPalette {
+  id: string;
+  name: string;
+  bg: string;
+  bg2: string;
+  surface: string;
+  text: string;
+  muted: string;
+  accent: string;
+}
+
+/** Build a full theme from any palette + layout family (used for topic-matched "Auto" themes). */
+export function buildCustomTheme(
+  familyId: string,
+  p: CustomPalette,
+  extras: { headingFont?: string; bodyFont?: string; motifIcons?: string[]; topic?: string } = {}
+): ThemeConfig {
+  const family = THEME_FAMILIES.find((f) => f.id === familyId) || THEME_FAMILIES[0];
+  const t = buildTheme(family, [p.id, p.name, p.bg, p.bg2, p.surface, p.text, p.muted, p.accent], 99);
+  return {
+    ...t,
+    id: p.id,
+    name: `${p.name} (matched to your topic)`,
+    paletteName: p.name,
+    familyName: family.name,
+    headingFont: extras.headingFont || t.headingFont,
+    bodyFont: extras.bodyFont || t.bodyFont,
+    motifIcons: extras.motifIcons || [],
+    isCustom: true,
+    topic: extras.topic,
+  };
 }
 
 function buildTheme(family: ThemeFamily, row: PaletteRow, index: number): ThemeConfig {
@@ -401,6 +448,33 @@ export const THEME_LIST: ThemeConfig[] = THEME_FAMILIES.flatMap((family) =>
 export const THEME_MAP: Record<string, ThemeConfig> = Object.fromEntries(THEME_LIST.map((t) => [t.id, t]));
 
 export const DEFAULT_THEME_ID = 'cashmere';
+/** Special id: let the server design a theme that matches the prompt's topic. */
+export const AUTO_THEME_ID = 'auto';
+
+/** Fonts the app loads (index.html) that the art director may choose from. */
+export const AVAILABLE_FONTS = {
+  heading: [
+    "'Playfair Display', serif",
+    "'DM Serif Display', serif",
+    "'Merriweather', serif",
+    "'Lora', serif",
+    "'Montserrat', sans-serif",
+    "'Poppins', sans-serif",
+    "'Space Grotesk', sans-serif",
+    "'Bebas Neue', sans-serif",
+    "'Nunito', sans-serif",
+    "'Inter', sans-serif",
+  ],
+  body: [
+    "'Inter', sans-serif",
+    "'Lato', sans-serif",
+    "'Source Sans 3', sans-serif",
+    "'IBM Plex Sans', sans-serif",
+    "'Nunito', sans-serif",
+    "'Poppins', sans-serif",
+    "'Lora', serif",
+  ],
+};
 
 export function getTheme(id?: string | null): ThemeConfig {
   return (id && THEME_MAP[id]) || THEME_MAP[DEFAULT_THEME_ID];
@@ -432,7 +506,7 @@ export function themeCssVars(theme: ThemeConfig): Record<string, string> {
 
 /** Fills in defaults for themes that were saved before the 100-theme upgrade. */
 export function getResolved(theme: ThemeConfig) {
-  const fallback = THEME_MAP[theme.id] || THEME_MAP[DEFAULT_THEME_ID];
+  const fallback = THEME_MAP[theme.id] || (theme.family && THEME_LIST.find((t) => t.family === theme.family)) || THEME_MAP[DEFAULT_THEME_ID];
   return {
     ...fallback,
     ...theme,
@@ -451,5 +525,6 @@ export function getResolved(theme: ThemeConfig) {
     headingWeight: theme.headingWeight || fallback.headingWeight!,
     isDark: theme.isDark ?? fallback.isDark!,
     layoutSequence: theme.layoutSequence || fallback.layoutSequence!,
+    motifIcons: theme.motifIcons || [],
   };
 }

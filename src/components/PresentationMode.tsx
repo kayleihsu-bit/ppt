@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { PresentationDeck, ThemeConfig } from '../types/presentation';
 import { ThreeCanvas } from './ThreeCanvas';
 import { ThemeDecor } from './ThemeDecor';
+import { SlideChart, BulletIcon } from './SlideChart';
 import { themeCssVars, getResolved } from '../data/themes';
 import { getStockImageForSlide } from '../utils/stockImages';
 import {
@@ -228,7 +229,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
           </div>
         ) : currentVisualMode === 'data-diagram' ? (
           <div className="w-full h-full min-h-[300px] flex items-center justify-center p-3">
-            {renderDataChart()}
+            {currentSlide.chart ? <SlideChart chart={currentSlide.chart} theme={theme} large /> : renderDataChart()}
           </div>
         ) : (
           <div className="w-full h-full min-h-[300px]">
@@ -416,7 +417,11 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                       key={idx}
                       className="flex items-start gap-3 p-3.5 rounded-2xl bg-stone-900/80 border border-stone-800"
                     >
-                      <div className="w-2 h-2 rounded-full bg-amber-400 mt-2 shrink-0 shadow-[0_0_8px_#fbbf24]" />
+                      {b.icon ? (
+                        <BulletIcon icon={b.icon} color={getResolved(theme).accent} size={22} className="mt-0.5" />
+                      ) : (
+                        <div className="w-2 h-2 rounded-full bg-amber-400 mt-2 shrink-0 shadow-[0_0_8px_#fbbf24]" />
+                      )}
                       <div>
                         <div className="text-sm font-semibold text-stone-100">{b.title}</div>
                         <div className="text-xs text-stone-400 mt-0.5">{b.desc}</div>
@@ -472,8 +477,8 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                     key={idx}
                     className="p-6 rounded-3xl bg-stone-900/90 border border-stone-800 space-y-4 shadow-xl"
                   >
-                    <div className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-400 font-mono text-sm font-bold">
-                      0{idx + 1}
+                    <div className="w-12 h-12 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-400 font-mono text-sm font-bold">
+                      {b.icon ? <BulletIcon icon={b.icon} color={getResolved(theme).accent} size={26} /> : `0${idx + 1}`}
                     </div>
                     <h3 className="font-serif text-xl font-bold text-white">{b.title}</h3>
                     <p className="text-sm text-stone-300 leading-relaxed">{b.desc}</p>
@@ -573,6 +578,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                         <span className="w-7 h-7 rounded-full bg-amber-400/20 border border-amber-400 text-amber-300 text-xs font-mono font-bold flex items-center justify-center">
                           {idx + 1}
                         </span>
+                        <BulletIcon icon={b.icon} color={getResolved(theme).accent} size={20} />
                         <span className="text-[11px] font-mono uppercase tracking-wider text-stone-400">
                           PHASE 0{idx + 1}
                         </span>

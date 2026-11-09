@@ -40,7 +40,23 @@ export interface SlideMetric {
 export interface SlideBullet {
   title: string;
   desc: string;
-  icon?: string;
+  icon?: string; // Iconify id, e.g. "ph:fish"
+}
+
+export interface SlideChart {
+  type: 'bar' | 'line' | 'pie' | 'donut';
+  title: string;
+  unit?: string;
+  labels: string[];
+  values: number[];
+  source?: string;
+  illustrative?: boolean; // true when numbers are estimates, not sourced data
+}
+
+export interface DeckSource {
+  title: string;
+  url: string;
+  publisher?: string;
 }
 
 export interface SlideQuote {
@@ -77,6 +93,7 @@ export interface Slide {
   imageCredit?: string;
   imageSource?: string;
   imageLink?: string;
+  chart?: SlideChart;
   visualMode?: 'stock-image' | '3d-model' | 'data-diagram' | 'clean-graphic';
   visualSubject?: string;
   imageSearchQuery?: string;
@@ -129,6 +146,9 @@ export interface ThemeConfig {
   titleCase?: 'none' | 'upper';
   headingWeight?: number;
   layoutSequence?: SlideLayout[];
+  motifIcons?: string[]; // Iconify ids, e.g. "ph:waves"
+  isCustom?: boolean; // generated from the prompt's topic
+  topic?: string;
 }
 
 export interface PromptRequirements {
@@ -150,6 +170,8 @@ export interface PresentationDeck {
   theme: string;
   designSystem?: PresentationDesignSystem;
   requirements?: PromptRequirements;
+  customTheme?: ThemeConfig; // topic-matched theme designed for this deck
+  sources?: DeckSource[];
   slides: Slide[];
   createdAt: number;
   updatedAt: number;
