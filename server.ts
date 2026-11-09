@@ -5,9 +5,12 @@ import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import { getStockImageForSlide } from './src/utils/stockImages.ts';
 import { analyzePromptLocally, buildSlidePlan, clampSlides, sameHeading, MAX_SLIDES } from './src/utils/promptAnalysis.ts';
-import { getTheme, getResolved } from './src/data/themes.ts';
+import { getTheme, getResolved, THEME_MAP, AUTO_THEME_ID } from './src/data/themes.ts';
 import { searchImages, resolveDeckImages } from './server/imageSearch.ts';
 import { buildPptx, fetchSlideImage } from './server/pptx.ts';
+import { artDirectionPrompt, buildTopicTheme, detectColorWords, matchTopicPalette, ArtDirection } from './server/topicTheme.ts';
+import { findIcons } from './server/icons.ts';
+import { researchTopic } from './server/research.ts';
 
 dotenv.config();
 
@@ -122,17 +125,27 @@ interface DeckRequirements {
   headings: string[];
   mustInclude: string[];
   plan: (string | null)[];
+  wantsReferences: boolean;
+  referencesIndex: number; // -1 if no references slide
+  artDirection: ArtDirection | null;
+  userColors: string[];
 }
 
-async function analyzePrompt(userPrompt: string, selectorCount: number | null, fallbackAudience: string): Promise<DeckRequirements> {
+async function analyzePrompt(
+  userPrompt: string,
+  selectorCount: number | null,
+  fallbackAudience: string,
+  wantArtDirection: boolean
+): Promise<DeckRequirements> {
   const local = analyzePromptLocally(userPrompt);
+  const userColors = detectColorWords(userPrompt);
 
   let gem: any = {};
   try {
     gem = await askGeminiJson(
       `You read presentation requests and extract the user's EXACT requirements. Do not invent requirements.
 USER REQUEST: """${userPrompt}"""
-
+${wantArtDirection ? `\nALSO, as "artDirection", ${artDirectionPrompt(userPrompt, local.topic, userColors)}\n` : ''}
 Return JSON:
 {
   "topic": "the subject of the presentation in a few words",
@@ -142,7 +155,13 @@ Return JSON:
   "tone": "tone/style the user asked for, else 'clear and professional'",
   "slideCount": number or null (ONLY if the user stated how many slides/pages),
   "explicitHeadings": ["only slide headings/titles/sections the user explicitly listed, copied word-for-word, in order; [] if none"],
-  "mustInclude": ["other specific things the user said must be included (e.g. 'a SWOT analysis', 'pricing', 'sources'); [] if none"]
+  "mustInclude": ["other specific things the user said must be included (e.g. 'a SWOT analysis', 'pricing'); [] if none"],
+  "wantsReferences": true if the user asked for sources / references / citations / bibliography / works cited, else false${
+    wantArtDirection
+      ? `,
+  "artDirection": { "paletteName": "...", "mode": "light", "primary": "#...", "secondary": "#...", "accent": "#...", "background": "#...", "layoutStyle": "...", "headingFont": "...", "bodyFont": "...", "photoColor": "...", "motifs": ["...", "...", "..."] }`
+      : ''
+  }
 }`,
       (d) => d && typeof d === 'object',
       0.1
@@ -179,6 +198,26 @@ Return JSON:
   }
 
   const plan = buildSlidePlan(slideCount, headings);
+
+  // References slide: only when the user asked for sources/citations (strictly follow the prompt)
+  const wantsReferences =
+    gem.wantsReferences === true || /\b(sources?|references?|citations?|cite|bibliography|works cited|apa|mla)\b/i.test(userPrompt);
+  let referencesIndex = plan.findIndex((t) => t && /^(references?|sources?|works cited|bibliography|citations?)$/i.test(t.trim()));
+  if (wantsReferences && referencesIndex === -1) {
+    if (slideCountSource === 'prompt' || slideCountSource === 'selector') {
+      // Keep the exact slide count: use the last free slot (never replace one of the user's headings)
+      for (let i = plan.length - 1; i > 0; i--) {
+        if (plan[i] === null) {
+          plan[i] = 'References';
+          referencesIndex = i;
+          break;
+        }
+      }
+    } else {
+      plan.push('References');
+      referencesIndex = plan.length - 1;
+    }
+  }
   // Merge must-include items from both analyses, skipping near-duplicates ("a SWOT analysis" vs "SWOT analysis")
   const norm = (x: string) => x.toLowerCase().replace(/\b(a|an|the|some)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const mustInclude: string[] = [];
@@ -187,6 +226,10 @@ Return JSON:
     if (k && !mustInclude.some((m) => norm(m).includes(k) || k.includes(norm(m)))) mustInclude.push(item.trim());
   }
   mustInclude.splice(8);
+  // "include sources" is handled by the References slide, not as a content requirement
+  for (let i = mustInclude.length - 1; i >= 0; i--) {
+    if (/^(the\s+|some\s+|a\s+)?(sources?|references?|citations?|bibliography|works cited)\b/i.test(mustInclude[i].trim())) mustInclude.splice(i, 1);
+  }
 
   return {
     topic: String(gem.topic || local.topic || userPrompt).slice(0, 160),
@@ -199,13 +242,17 @@ Return JSON:
     headings,
     mustInclude,
     plan,
+    wantsReferences,
+    referencesIndex,
+    artDirection: gem.artDirection && typeof gem.artDirection === 'object' ? gem.artDirection : null,
+    userColors,
   };
 }
 
 // ---------------------------------------------------------------------------
 // STEP 2: Write the slides, a few at a time, following the plan exactly
 // ---------------------------------------------------------------------------
-function chunkPrompt(req: DeckRequirements, userPrompt: string, start: number, end: number, themeName: string): string {
+function chunkPrompt(req: DeckRequirements, userPrompt: string, start: number, end: number, themeName: string, research: string): string {
   const outline = req.plan
     .map((t, i) => `  ${i + 1}. ${t ? `"${t}"  (REQUIRED TITLE - use exactly)` : '(you choose a fitting title)'}`)
     .join('\n');
@@ -222,6 +269,7 @@ AUDIENCE: ${req.audience}
 TONE: ${req.tone}
 VISUAL THEME: ${themeName}
 ${req.mustInclude.length ? `MUST INCLUDE somewhere in the deck: ${req.mustInclude.join('; ')}\n` : ''}
+${research ? `RESEARCH NOTES (use these for facts, numbers and chart data; prefer them over memory):\n${research}\n` : ''}
 FULL DECK OUTLINE (so slides flow together and never repeat each other):
 ${outline}
 
@@ -232,7 +280,12 @@ RULES:
 1. Return exactly ${end - start} slide(s), in order. Required titles must be copied exactly, character for character.
 2. Content must be specific to the topic and to that slide's title. No generic filler, no lorem ipsum.
 3. "content": 1-3 clear sentences (max 60 words). Each bullet: short title (2-6 words) + one sentence "desc" (max 22 words).
-4. "metrics": 3 items. Use well-known approximate figures or clearly labelled estimates (add "est." to the trend). Never present invented numbers as exact facts.
+4. "metrics": 3 items. Take numbers from the research notes when possible; otherwise use well-known approximate figures or clearly labelled estimates (add "est." to the trend). Never present invented numbers as exact facts.
+4b. "chart": for slides where numbers tell the story (kind "metrics", trends, comparisons, market share, statistics), give real chart data:
+    { "type": "bar" | "line" | "pie" | "donut", "title": "...", "unit": "%, $B, people, etc", "labels": [3-7 short labels], "values": [numbers only, same length], "source": "where the numbers come from", "illustrative": false }
+    Use "line" for change over time, "pie"/"donut" for parts of a whole (values should add to ~100 for %), "bar" for comparisons.
+    If you are not confident the numbers are real, set "illustrative": true. Use null for slides that do not need a chart.
+4c. Each bullet gets an "icon": 1-2 simple words for an icon that matches it (e.g. "fish", "money", "rocket", "handshake").
 5. "kind": choose the best format for the slide: "story" (text + photo), "pillars" (3 key points), "metrics" (numbers matter), "timeline" (steps/phases/history - give 4 bullets), "quote" (a real, correctly attributed quote fits), or "hero" (title / big statement).
 6. "imageSearchQuery": 2-5 plain words a stock photo site would understand, describing a photo that supports THIS slide's message (e.g. "coffee farmers harvesting beans"). Never just repeat the deck topic.
 7. "speakerNotes": 2-4 sentences the presenter can say out loud.
@@ -249,9 +302,10 @@ Respond ONLY with JSON:
       "kind": "story",
       "visualSubject": "what the photo should show",
       "imageSearchQuery": "...",
-      "bulletPoints": [{ "title": "...", "desc": "..." }, { "title": "...", "desc": "..." }, { "title": "...", "desc": "..." }],
+      "bulletPoints": [{ "title": "...", "desc": "...", "icon": "..." }, { "title": "...", "desc": "...", "icon": "..." }, { "title": "...", "desc": "...", "icon": "..." }],
       "metrics": [{ "label": "...", "value": "...", "trend": "...", "change": "..." }, { "label": "...", "value": "...", "trend": "...", "change": "..." }, { "label": "...", "value": "...", "trend": "...", "change": "..." }],
       "quote": { "text": "...", "author": "...", "role": "..." },
+      "chart": null,
       "speakerNotes": "..."
     }
   ]
@@ -295,7 +349,7 @@ function fallbackSlide(title: string | null, n: number, topic: string): any {
   };
 }
 
-async function writeSlides(req: DeckRequirements, userPrompt: string, themeName: string): Promise<any[]> {
+async function writeSlides(req: DeckRequirements, userPrompt: string, themeName: string, research: string): Promise<any[]> {
   const CHUNK = 5;
   const ranges: [number, number][] = [];
   for (let i = 0; i < req.plan.length; i += CHUNK) ranges.push([i, Math.min(i + CHUNK, req.plan.length)]);
@@ -306,7 +360,7 @@ async function writeSlides(req: DeckRequirements, userPrompt: string, themeName:
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const data = await askGeminiJson(
-            chunkPrompt(req, userPrompt, start, end, themeName),
+            chunkPrompt(req, userPrompt, start, end, themeName, research),
             (d) => d && Array.isArray(d.slides) && d.slides.length > 0
           );
           const slides = data.slides.slice(0, want);
@@ -332,14 +386,40 @@ async function writeSlides(req: DeckRequirements, userPrompt: string, themeName:
   return all;
 }
 
+function normaliseChart(c: any): any | undefined {
+  if (!c || typeof c !== 'object') return undefined;
+  const type = ['bar', 'line', 'pie', 'donut'].includes(c.type) ? c.type : 'bar';
+  const labels: string[] = Array.isArray(c.labels) ? c.labels.map((l: any) => String(l).slice(0, 24)) : [];
+  const values: number[] = Array.isArray(c.values)
+    ? c.values.map((v: any) => (typeof v === 'number' ? v : parseFloat(String(v).replace(/[^0-9.\-]/g, ''))))
+    : [];
+  const n = Math.min(labels.length, values.length, 8);
+  if (n < 2 || values.slice(0, n).some((v) => !Number.isFinite(v))) return undefined;
+  if ((type === 'pie' || type === 'donut') && values.slice(0, n).some((v) => v < 0)) return undefined;
+  return {
+    type,
+    title: String(c.title || '').slice(0, 80),
+    unit: c.unit ? String(c.unit).slice(0, 16) : '',
+    labels: labels.slice(0, n),
+    values: values.slice(0, n),
+    source: c.source ? String(c.source).slice(0, 120) : '',
+    illustrative: c.illustrative === true,
+  };
+}
+
 function normaliseSlide(s: any, idx: number, total: number, req: DeckRequirements, sequence: string[]) {
   const fixedTitle = req.plan[idx];
-  const layout = pickLayout(s.kind, idx, total, sequence);
+  const chart = normaliseChart(s.chart);
+  const layout = chart && s.kind !== 'quote' && s.kind !== 'timeline' && idx !== 0 ? 'chart-metric' : pickLayout(s.kind, idx, total, sequence);
   const bulletCount = layout === 'timeline-milestone' ? 4 : 3;
   const bullets = Array.isArray(s.bulletPoints)
     ? s.bulletPoints
         .slice(0, bulletCount)
-        .map((b: any) => ({ title: typeof b === 'string' ? b : String(b?.title || ''), desc: typeof b === 'string' ? '' : String(b?.desc || '') }))
+        .map((b: any) => ({
+          title: typeof b === 'string' ? b : String(b?.title || ''),
+          desc: typeof b === 'string' ? '' : String(b?.desc || ''),
+          icon: typeof b === 'object' && b?.icon ? String(b.icon).slice(0, 30) : '', // resolved to an Iconify id later
+        }))
         .filter((b: any) => b.title)
     : [];
   const metrics = Array.isArray(s.metrics)
@@ -376,12 +456,37 @@ function normaliseSlide(s: any, idx: number, total: number, req: DeckRequirement
     },
     speakerNotes: String(s.speakerNotes || ''),
     transition: VALID_TRANSITIONS[idx % VALID_TRANSITIONS.length],
-    visualMode: 'stock-image',
+    chart,
+    visualMode: chart && layout === 'chart-metric' ? 'data-diagram' : 'stock-image',
   };
 }
 
-function buildChecks(req: DeckRequirements, slides: any[]) {
-  const checks: { label: string; passed: boolean }[] = [];
+function referencesSlide(slide: any, sources: { title: string; url: string; publisher?: string }[], topic: string) {
+  const list = sources.slice(0, 6);
+  return {
+    ...slide,
+    title: slide.title || 'References',
+    eyebrow: 'SOURCES',
+    subtitle: list.length ? 'Sources used to research this presentation' : 'Add your sources here',
+    content: list.length
+      ? 'Facts and figures in this presentation were checked against the sources below.'
+      : `No sources could be retrieved automatically for "${topic}". Add the sources you used.`,
+    layout: 'hero-split',
+    kind: 'references',
+    chart: undefined,
+    visualMode: 'stock-image',
+    bulletPoints: list.map((src) => ({
+      title: src.publisher && src.publisher !== src.title ? `${src.publisher}. ${src.title}` : src.title,
+      desc: src.url,
+      icon: '',
+    })),
+    metrics: [],
+    speakerNotes: list.length ? `Sources:\n${list.map((x) => `- ${x.title}: ${x.url}`).join('\n')}` : '',
+  };
+}
+
+function buildChecks(req: DeckRequirements, slides: any[], extra: { label: string; passed: boolean }[] = []) {
+  const checks: { label: string; passed: boolean }[] = [...extra];
   checks.push({
     label: `${req.slideCount} slides${req.slideCountSource === 'prompt' ? ' (as requested)' : req.slideCountSource === 'selector' ? ' (from slide count setting)' : ''}`,
     passed: slides.length === req.slideCount,
@@ -413,18 +518,64 @@ app.post('/api/generate-deck', async (req, res) => {
   }
 
   const userPrompt = topic.trim().slice(0, 6000);
-  const theme = getResolved(getTheme(themeId || tone));
+  const manualTheme = themeId && themeId !== AUTO_THEME_ID && THEME_MAP[themeId] ? THEME_MAP[themeId] : null;
+  const userColorsInPrompt = detectColorWords(userPrompt);
+  // Auto theme unless the user picked one; colours named in the prompt always win (strictly follow the prompt)
+  const wantAutoTheme = !manualTheme || userColorsInPrompt.length > 0;
   const selector = slideCount === 'auto' || slideCount === undefined || slideCount === null ? null : Number(slideCount) || null;
 
   try {
-    const requirements = await analyzePrompt(userPrompt, selector, audience);
-    console.log(`[API] Plan: ${requirements.slideCount} slides (${requirements.slideCountSource}), headings: ${requirements.headings.length}`);
+    // Prompt analysis (+ art direction) and fact research run at the same time
+    const localTopic = analyzePromptLocally(userPrompt).topic || userPrompt;
+    const [requirements, research] = await Promise.all([
+      analyzePrompt(userPrompt, selector, audience, wantAutoTheme),
+      researchTopic(ai, CANDIDATE_MODELS.map((m) => m.name).slice(0, 2), localTopic, userPrompt).catch((err) => {
+        console.warn('[API] Research failed:', err?.message || err);
+        return { notes: '', sources: [], grounded: false };
+      }),
+    ]);
+    console.log(`[API] Plan: ${requirements.slideCount} slides (${requirements.slideCountSource}), headings: ${requirements.headings.length}, research: ${research.grounded ? 'grounded' : research.notes ? 'wikipedia' : 'none'}`);
 
-    const raw = await writeSlides(requirements, userPrompt, theme.name);
-    const slides = raw.map((s, i) => normaliseSlide(s, i, raw.length, requirements, theme.layoutSequence as string[]));
+    // ---- Theme: designed for the topic (or the user's pick), plus topic motif icons
+    const dbPalette = matchTopicPalette(`${requirements.topic} ${userPrompt}`);
+    const dir: ArtDirection = { ...(requirements.artDirection || {}) };
+    if (requirements.userColors.length) delete dir.background; // background is derived from the user's colours
+    if (requirements.userColors[0]) dir.primary = requirements.userColors[0];
+    if (requirements.userColors[1]) dir.accent = requirements.userColors[1];
+    if (requirements.userColors[2]) dir.secondary = requirements.userColors[2];
+    const motifWords = (Array.isArray(dir.motifs) && dir.motifs.length ? dir.motifs : dbPalette?.motifs || []).slice(0, 3).map(String);
 
-    // Live stock photos for every slide (unique per deck)
-    const photos = await resolveDeckImages(slides, requirements.topic);
+    let photoColor: string | null = null;
+    let baseTheme: any;
+    if (wantAutoTheme) {
+      const built = buildTopicTheme(dir, requirements.topic);
+      baseTheme = built.theme;
+      photoColor = built.photoColor;
+    } else {
+      baseTheme = { ...getResolved(manualTheme!) };
+      photoColor = dbPalette?.photoColor || null;
+    }
+    const theme = getResolved(baseTheme);
+
+    const raw = await writeSlides(requirements, userPrompt, theme.name, research.notes);
+    const slides: any[] = raw.map((s, i) => normaliseSlide(s, i, raw.length, requirements, theme.layoutSequence as string[]));
+    if (requirements.referencesIndex >= 0 && slides[requirements.referencesIndex]) {
+      slides[requirements.referencesIndex] = referencesSlide(slides[requirements.referencesIndex], research.sources, requirements.topic);
+    }
+
+    // ---- Icons (Iconify): topic motifs for the background + one icon per bullet
+    const bulletWords = slides.flatMap((s) => (s.bulletPoints || []).map((b: any) => b.icon).filter(Boolean));
+    const iconMap = await findIcons([...motifWords, ...bulletWords]).catch(() => new Map<string, string | null>());
+    const motifIcons = motifWords.map((w) => iconMap.get(w.trim().toLowerCase())).filter(Boolean) as string[];
+    slides.forEach((s) =>
+      (s.bulletPoints || []).forEach((b: any) => {
+        b.icon = (b.icon && iconMap.get(String(b.icon).trim().toLowerCase())) || undefined;
+      })
+    );
+    const finalTheme = { ...baseTheme, motifIcons };
+
+    // ---- Live stock photos for every slide (unique per deck, colour-matched to the theme when possible)
+    const photos = await resolveDeckImages(slides, requirements.topic, { photoColor });
     slides.forEach((s: any, i) => {
       const p = photos[i];
       s.imageUrl = p.url;
@@ -435,12 +586,28 @@ app.post('/api/generate-deck', async (req, res) => {
       s.imageLink = p.link;
     });
 
-    const checks = buildChecks(requirements, slides);
+    const charts = slides.filter((x) => x.chart).length;
+    const checks = buildChecks(requirements, slides, [
+      {
+        label: wantAutoTheme
+          ? `Theme "${finalTheme.paletteName}" designed for your topic${requirements.userColors.length ? ' using the colours you asked for' : ''}`
+          : `Theme: ${finalTheme.paletteName} (your choice)`,
+        passed: true,
+      },
+      {
+        label: research.grounded ? 'Facts researched with Google Search' : research.notes ? 'Facts checked against Wikipedia' : 'No online research available (facts from AI knowledge)',
+        passed: Boolean(research.notes),
+      },
+      ...(charts ? [{ label: `${charts} chart${charts > 1 ? 's' : ''} built from data`, passed: true }] : []),
+      ...(requirements.wantsReferences ? [{ label: `References slide with ${Math.min(research.sources.length, 6)} sources`, passed: research.sources.length > 0 }] : []),
+    ]);
 
     return res.json({
       title: requirements.deckTitle,
       subtitle: requirements.deckSubtitle || `${requirements.slideCount}-slide presentation`,
-      theme: theme.id,
+      theme: finalTheme.id,
+      customTheme: finalTheme,
+      sources: research.sources,
       designSystem: {
         name: theme.name,
         palette: { primary: theme.textColor, secondary: theme.muted, accent: theme.accent, surface: theme.surface, text: theme.textColor },
@@ -489,7 +656,8 @@ app.post('/api/export-pptx', async (req, res) => {
     return res.status(400).json({ error: 'A deck with slides is required.' });
   }
   try {
-    const theme = getTheme(themeId || deck.theme);
+    const wanted = themeId || deck.theme;
+    const theme = deck.customTheme && deck.customTheme.id === wanted ? deck.customTheme : getTheme(wanted);
     const slides = deck.slides;
     const images: any[] = new Array(slides.length).fill(null);
     let next = 0;

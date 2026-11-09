@@ -8,6 +8,45 @@ import { getResolved, rgba } from '../data/themes';
  */
 export const ThemeDecor: React.FC<{ theme: ThemeConfig }> = ({ theme }) => {
   const t = getResolved(theme);
+  return (
+    <>
+      <FamilyDecor theme={theme} />
+      <TopicMotifs theme={theme} />
+    </>
+  );
+};
+
+/** Faint topic icons (e.g. waves + fish for an ocean deck) placed in the background. */
+const TopicMotifs: React.FC<{ theme: ThemeConfig }> = ({ theme }) => {
+  const t = getResolved(theme);
+  const icons = (t.motifIcons || []).filter((i) => i && i.includes(':')).slice(0, 3);
+  if (!icons.length) return null;
+  const opacity = t.isDark ? 0.14 : 0.1;
+  const spots: React.CSSProperties[] = [
+    { right: '-3%', bottom: '-8%', width: '30%', transform: 'rotate(-12deg)' },
+    { right: '24%', top: '-6%', width: '11%', transform: 'rotate(14deg)' },
+    { left: '-2%', bottom: '4%', width: '9%', transform: 'rotate(-20deg)' },
+  ];
+  return (
+    <div className="vd-decor">
+      {icons.map((icon, i) => {
+        const [prefix, name] = icon.split(':');
+        return (
+          <img
+            key={icon + i}
+            src={`https://api.iconify.design/${prefix}/${name}.svg?color=${encodeURIComponent(t.accent)}`}
+            alt=""
+            loading="lazy"
+            style={{ position: 'absolute', aspectRatio: '1', opacity: i === 0 ? opacity : opacity * 0.8, ...spots[i] }}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
+const FamilyDecor: React.FC<{ theme: ThemeConfig }> = ({ theme }) => {
+  const t = getResolved(theme);
   const a = t.accent;
 
   switch (t.decor) {

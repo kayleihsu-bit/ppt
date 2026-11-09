@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Slide, SlideLayout, ThemeConfig, ThreeArchetype, PresentationDeck } from '../types/presentation';
 import { ThreeCanvas } from './ThreeCanvas';
 import { ThemeDecor } from './ThemeDecor';
+import { SlideChart, BulletIcon } from './SlideChart';
 import { themeCssVars, getResolved } from '../data/themes';
 import { searchImages, ImageResult } from '../utils/imageSearchClient';
 import { getStockImageForSlide, CURATED_STOCK_PHOTOS, ALL_STOCK_PHOTOS } from '../utils/stockImages';
@@ -258,7 +259,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
           </div>
         ) : visualMode === 'data-diagram' ? (
           <div className="w-full h-full min-h-[200px] flex items-center justify-center p-2">
-            {renderDataChart()}
+            {slide.chart ? <SlideChart chart={slide.chart} theme={theme} /> : renderDataChart()}
           </div>
         ) : (
           <div className="w-full h-full min-h-[200px]">
@@ -506,7 +507,11 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                       key={idx}
                       className="flex items-start gap-2.5 p-2 rounded-xl bg-white/85 border border-stone-200/70 shadow-2xs"
                     >
-                      <div className="w-2 h-2 rounded-full bg-amber-500 mt-1.5 shrink-0" />
+                      {b.icon ? (
+                        <BulletIcon icon={b.icon} color={resolvedTheme.accent} size={18} className="mt-0.5" />
+                      ) : (
+                        <div className="w-2 h-2 rounded-full bg-amber-500 mt-1.5 shrink-0" />
+                      )}
                       <div className="flex-1">
                         <input
                           disabled={isReadOnly}
@@ -674,8 +679,8 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                     className="p-4 rounded-2xl bg-white/95 border border-stone-200/90 shadow-sm flex flex-col justify-between space-y-2 hover:border-amber-300 transition-all"
                   >
                     <div>
-                      <div className="w-7 h-7 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-800 font-serif text-xs font-bold mb-2">
-                        0{idx + 1}
+                      <div className="w-9 h-9 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-800 font-serif text-xs font-bold mb-2">
+                        {b.icon ? <BulletIcon icon={b.icon} color={resolvedTheme.accent} size={20} /> : `0${idx + 1}`}
                       </div>
                       <input
                         disabled={isReadOnly}
@@ -746,6 +751,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                         <span className="w-5 h-5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold flex items-center justify-center font-mono">
                           {idx + 1}
                         </span>
+                        <BulletIcon icon={b.icon} color={resolvedTheme.accent} size={16} />
                         <span className="text-[10px] font-mono text-stone-400 uppercase">
                           PHASE 0{idx + 1}
                         </span>

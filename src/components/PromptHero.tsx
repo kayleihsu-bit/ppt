@@ -2,8 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { PresentationDeck } from '../types/presentation';
 import { Sparkles, Wand2, Compass, Heart, Coffee, ArrowRight, AlertCircle, RefreshCw, Palette, ListChecks } from 'lucide-react';
 import { ThreeCanvas } from './ThreeCanvas';
-import { ThemePicker, ThemePreview } from './ThemePicker';
-import { getTheme, THEME_LIST } from '../data/themes';
+import { ThemePicker, ThemePreview, AutoThemeTile } from './ThemePicker';
+import { getTheme, THEME_LIST, AUTO_THEME_ID } from '../data/themes';
 import { analyzePromptLocally, MAX_SLIDES } from '../utils/promptAnalysis';
 
 interface PromptHeroProps {
@@ -18,21 +18,22 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
   const [topic, setTopic] = useState('');
   const [themeId, setThemeId] = useState<string>(() => {
     try {
-      return localStorage.getItem('vividdeck_last_theme') || 'cashmere';
+      return localStorage.getItem('vividdeck_theme_choice') || AUTO_THEME_ID;
     } catch {
-      return 'cashmere';
+      return AUTO_THEME_ID;
     }
   });
   const [isThemePickerOpen, setIsThemePickerOpen] = useState(false);
   // 'auto' = use the number in the prompt (or a sensible default)
   const [slideCount, setSlideCount] = useState<number | 'auto'>('auto');
+  const isAuto = themeId === AUTO_THEME_ID;
   const selectedTheme = getTheme(themeId);
   const detected = useMemo(() => analyzePromptLocally(topic), [topic]);
 
   const chooseTheme = (id: string) => {
     setThemeId(id);
     try {
-      localStorage.setItem('vividdeck_last_theme', id);
+      localStorage.setItem('vividdeck_theme_choice', id);
     } catch {
       /* ignore */
     }
@@ -88,8 +89,8 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
     }, 1500);
 
     const t2 = setTimeout(() => {
-      setStatusText('Writing slides and searching for matching stock photos...');
-    }, 6000);
+      setStatusText('Researching facts, designing a theme for your topic, and writing slides...');
+    }, 5000);
 
     try {
       const response = await fetch('/api/generate-deck', {
@@ -117,7 +118,9 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
         id: `deck-${Date.now()}`,
         title: data.title || finalTopic,
         subtitle: data.subtitle || 'Executive Presentation Deck',
-        theme: themeId,
+        theme: data.theme || themeId,
+        customTheme: data.customTheme,
+        sources: data.sources,
         designSystem: data.designSystem,
         requirements: data.requirements,
         slides: data.slides,
@@ -266,13 +269,11 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
               className="flex items-center gap-3 p-1.5 pr-3 rounded-2xl bg-stone-50 hover:bg-white border border-stone-200 hover:border-amber-300 transition-all text-left"
               title="Choose from 100 themes"
             >
-              <div className="w-20 shrink-0">
-                <ThemePreview theme={selectedTheme} />
-              </div>
+              <div className="w-20 shrink-0">{isAuto ? <AutoThemeTile /> : <ThemePreview theme={selectedTheme} />}</div>
               <div>
                 <div className="text-[10px] uppercase tracking-wider text-stone-400 font-semibold">Theme</div>
-                <div className="text-xs font-semibold text-stone-800">{selectedTheme.paletteName}</div>
-                <div className="text-[10px] text-stone-500">{selectedTheme.familyName}</div>
+                <div className="text-xs font-semibold text-stone-800">{isAuto ? 'Match my topic' : selectedTheme.paletteName}</div>
+                <div className="text-[10px] text-stone-500">{isAuto ? 'Colours & visuals from your prompt' : selectedTheme.familyName}</div>
               </div>
               <span className="ml-1 flex items-center gap-1 text-[11px] font-medium text-amber-700">
                 <Palette className="w-3.5 h-3.5" /> Browse {THEME_LIST.length}
@@ -396,6 +397,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
         selectedId={themeId}
         onSelect={chooseTheme}
         onClose={() => setIsThemePickerOpen(false)}
+        allowAuto
       />
     </div>
   );

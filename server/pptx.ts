@@ -3,7 +3,7 @@
 // bullet cards, metric cards, photos (cropped to fit), photo credits and speaker notes.
 import zlib from 'zlib';
 import type { PresentationDeck, Slide, ThemeConfig } from '../src/types/presentation.ts';
-import { getResolved, luminance } from '../src/data/themes.ts';
+import { getResolved, luminance, chartColors } from '../src/data/themes.ts';
 
 // ---------------------------------------------------------------- ZIP writer
 const CRC_TABLE = (() => {
@@ -207,6 +207,19 @@ class SlideBuilder {
     );
   }
 
+  line(x1: number, y1: number, x2: number, y2: number, c: string, widthPt = 2.5) {
+    const id = this.id++;
+    const flipH = x2 < x1,
+      flipV = y2 < y1;
+    const x = Math.min(x1, x2),
+      y = Math.min(y1, y2);
+    const w = Math.max(Math.abs(x2 - x1), 0.001),
+      h = Math.max(Math.abs(y2 - y1), 0.001);
+    this.shapes.push(
+      `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="Line ${id}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm${flipH ? ' flipH="1"' : ''}${flipV ? ' flipV="1"' : ''}><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="${Math.round(widthPt * 12700)}" cap="rnd"><a:solidFill>${color(c)}</a:solidFill><a:round/></a:ln></p:spPr></p:cxnSp>`
+    );
+  }
+
   text(x: number, y: number, w: number, h: number, paras: Para[], o: { anchor?: 't' | 'ctr' | 'b'; inset?: number; name?: string } = {}) {
     const paragraphs = paras.filter((p) => p.text || (p.runs && p.runs.some((r) => r.text)));
     if (!paragraphs.length) return;
@@ -338,7 +351,8 @@ function layoutSplit(sb: SlideBuilder, t: T, s: Slide, img: SlideImage | null) {
   let y = header(sb, t, s, 0.7, 0.55, textW, 34);
   sb.text(0.7, y, textW, 1.2, [{ text: clip(s.content || '', img ? 300 : 450), size: 14, color: t.textColor, font: bf }]);
   y += 1.25;
-  sb.text(0.7, y, textW, SH - y - 0.5, bulletParas(t, s, 4, img ? 90 : 160));
+  const isRefs = (s as any).kind === 'references';
+  sb.text(0.7, y, textW, SH - y - 0.5, bulletParas(t, s, isRefs ? 6 : 4, isRefs ? 200 : img ? 90 : 160));
   if (img) {
     sb.image(img, 7.95, 0.75, 4.75, 5.6, parseFloat(t.radius) > 0);
     credit(sb, t, s, 7.95, 6.4, 4.75);
@@ -363,17 +377,96 @@ function layoutHeroFull(sb: SlideBuilder, t: T, s: Slide, img: SlideImage | null
   credit(sb, t, s, SW - 5.2, SH - 0.4, 5.0, true);
 }
 
+function fmtNum(v: number, unit = '') {
+  const a = Math.abs(v);
+  const s = a >= 1e9 ? `${+(v / 1e9).toFixed(1)}B` : a >= 1e6 ? `${+(v / 1e6).toFixed(1)}M` : a >= 1e4 ? `${+(v / 1e3).toFixed(1)}K` : `${+v.toFixed(1)}`;
+  return unit === '%' ? `${s}%` : unit.startsWith('$') ? `$${s}` : s;
+}
+
+/** Native shapes chart (bar / line / pie-as-stacked-bar) so it stays editable in PowerPoint. */
+function drawChart(sb: SlideBuilder, t: T, chart: NonNullable<Slide['chart']>, x: number, y: number, w: number, h: number) {
+  const bf = fontName(t.bodyFont);
+  const n = Math.min(chart.labels.length, chart.values.length, 8);
+  const labels = chart.labels.slice(0, n);
+  const values = chart.values.slice(0, n);
+  const colors = chartColors(t.accent, t.textColor, t.bg, n);
+  cardBox(sb, t, x, y, w, h);
+  const unitLabel = chart.unit && chart.unit !== '%' && !chart.unit.startsWith('$') ? ` (${chart.unit})` : '';
+  sb.text(x + 0.15, y + 0.08, w - 0.3, 0.4, [{ text: clip(`${chart.title}${unitLabel}`, 80), size: 12, color: t.textColor, font: fontName(t.headingFont), bold: true }]);
+  const foot = chart.illustrative ? `Illustrative estimate${chart.source ? `: ${chart.source}` : ''}` : chart.source ? `Source: ${chart.source}` : '';
+  if (foot) sb.text(x + 0.15, y + h - 0.32, w - 0.3, 0.26, [{ text: clip(foot, 110), size: 8, color: t.muted, font: bf }]);
+
+  const px = x + 0.3,
+    pw = w - 0.6,
+    py = y + 0.6,
+    ph = h - 1.3; // plot area
+  if (chart.type === 'pie' || chart.type === 'donut') {
+    const total = values.reduce((a, b) => a + Math.max(0, b), 0) || 1;
+    let cx = px;
+    values.forEach((v, i) => {
+      const segW = (Math.max(0, v) / total) * pw;
+      if (segW > 0.01) sb.rect(cx, py + 0.1, segW, 0.55, { fill: colors[i] });
+      cx += segW;
+    });
+    const rowH = Math.min(0.34, (ph - 0.9) / Math.ceil(n / 2));
+    labels.forEach((l, i) => {
+      const col = i % 2,
+        row = Math.floor(i / 2);
+      const lx = px + col * (pw / 2),
+        ly = py + 0.9 + row * rowH;
+      sb.rect(lx, ly + 0.07, 0.16, 0.16, { fill: colors[i] });
+      sb.text(lx + 0.22, ly, pw / 2 - 0.3, rowH, [
+        { text: '', size: 10, color: t.textColor, font: bf, runs: [{ text: clip(l, 22) }, { text: `  ${fmtNum(values[i], chart.unit)}`, color: t.muted }] },
+      ]);
+    });
+    return;
+  }
+  const max = Math.max(...values, 0) || 1;
+  const min = Math.min(...values, 0);
+  const span = max - min || 1;
+  const yOf = (v: number) => py + ph * (1 - (v - min) / span);
+  const step = pw / n;
+  sb.rect(px, yOf(0), pw, 0.01, { fill: t.textColor, fillAlpha: 0.3 });
+  if (chart.type === 'line') {
+    const pts = values.map((v, i) => [px + step * i + step / 2, yOf(v)]);
+    for (let i = 1; i < pts.length; i++) sb.line(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], t.accent, 2.75);
+    pts.forEach(([cx, cy], i) => {
+      sb.rect(cx - 0.07, cy - 0.07, 0.14, 0.14, { fill: t.bg, line: t.accent, lineW: 2, geom: 'ellipse' });
+      sb.text(cx - step / 2, cy - 0.36, step, 0.28, [{ text: fmtNum(values[i], chart.unit), size: 9, color: t.textColor, font: bf, bold: true, align: 'ctr' }]);
+    });
+  } else {
+    const bw = Math.min(0.7, step * 0.6);
+    const maxIdx = values.indexOf(max);
+    values.forEach((v, i) => {
+      const bx = px + step * i + (step - bw) / 2;
+      const top = Math.min(yOf(v), yOf(0));
+      const bh = Math.max(0.02, Math.abs(yOf(v) - yOf(0)));
+      sb.rect(bx, top, bw, bh, { fill: i === maxIdx ? t.accent : colors[1] });
+      sb.text(bx - 0.3, top - 0.3, bw + 0.6, 0.28, [{ text: fmtNum(v, chart.unit), size: 9, color: t.textColor, font: bf, bold: true, align: 'ctr' }]);
+    });
+  }
+  labels.forEach((l, i) => {
+    sb.text(px + step * i, py + ph + 0.04, step, 0.3, [{ text: clip(l, 16), size: 8.5, color: t.muted, font: bf, align: 'ctr' }]);
+  });
+}
+
 function layoutMetrics(sb: SlideBuilder, t: T, s: Slide, img: SlideImage | null) {
   const hf = fontName(t.headingFont);
   const bf = fontName(t.bodyFont);
   header(sb, t, s, 0.7, 0.5, 5.3, 30);
-  if (img) {
+  if (s.chart) {
+    drawChart(sb, t, s.chart, 0.7, 2.95, 5.4, 3.95);
+  } else if (img) {
     sb.image(img, 0.7, 3.1, 5.2, 3.3, parseFloat(t.radius) > 0);
     credit(sb, t, s, 0.7, 6.45, 5.2);
   } else {
     sb.text(0.7, 3.1, 5.2, 3.3, [{ text: clip(s.content || '', 320), size: 14, color: t.textColor, font: bf }]);
   }
   const metrics = (s.metrics || []).slice(0, 3);
+  if (!metrics.length) {
+    sb.text(6.5, 0.9, 6.2, 5.5, [{ text: clip(s.content || '', 420), size: 15, color: t.textColor, font: bf }, ...bulletParas(t, s, 4, 140)]);
+    return;
+  }
   const cardH = 1.75;
   metrics.forEach((m, i) => {
     const y = 0.75 + i * (cardH + 0.3);

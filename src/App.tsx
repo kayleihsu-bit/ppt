@@ -117,7 +117,9 @@ export default function App() {
     },
   ]);
 
-  const activeTheme: ThemeConfig = THEMES[deck.theme] || getTheme(deck.theme);
+  const activeTheme: ThemeConfig =
+    deck.customTheme && deck.customTheme.id === deck.theme ? deck.customTheme : THEMES[deck.theme] || getTheme(deck.theme);
+  const [showSources, setShowSources] = useState(false);
   const currentSlide = deck.slides[activeSlideIndex] || deck.slides[0];
 
   // Auto-Save engine to localStorage
@@ -432,9 +434,27 @@ export default function App() {
               </span>
             ))}
           </div>
+          {deck.sources && deck.sources.length > 0 && (
+            <button onClick={() => setShowSources((v) => !v)} className="shrink-0 underline font-medium text-emerald-800">
+              Sources ({deck.sources.length})
+            </button>
+          )}
           <button onClick={() => setShowChecklist(false)} className="p-0.5 rounded hover:bg-emerald-100" title="Hide">
             <X className="w-3.5 h-3.5" />
           </button>
+        </div>
+      )}
+      {showChecklist && showSources && deck.sources && deck.sources.length > 0 && (
+        <div className="px-4 py-2 bg-white border-b border-emerald-200 text-xs text-stone-700 space-y-1 max-h-40 overflow-y-auto shrink-0">
+          {deck.sources.map((src, i) => (
+            <div key={i} className="truncate">
+              {i + 1}.{' '}
+              <a href={src.url} target="_blank" rel="noreferrer" className="text-emerald-800 underline">
+                {src.title}
+              </a>
+              {src.publisher && src.publisher !== src.title ? <span className="text-stone-500"> · {src.publisher}</span> : null}
+            </div>
+          ))}
         </div>
       )}
 
@@ -521,6 +541,7 @@ export default function App() {
         selectedId={deck.theme}
         onSelect={(id) => setDeck((prev) => ({ ...prev, theme: id, updatedAt: Date.now() }))}
         onClose={() => setIsThemePickerOpen(false)}
+        customTheme={deck.customTheme || null}
       />
 
       {/* Collaboration & Sharing Modal */}

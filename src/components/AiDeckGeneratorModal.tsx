@@ -14,7 +14,8 @@ export const AiDeckGeneratorModal: React.FC<AiDeckGeneratorModalProps> = ({
   onDeckGenerated,
 }) => {
   const [topic, setTopic] = useState('');
-  const [tone, setTone] = useState<'cashmere' | 'sage' | 'blush' | 'lavender'>('cashmere');
+  // 'auto' = theme designed from the prompt's topic; the pills pick a fixed palette instead
+  const [tone, setTone] = useState<'auto' | 'cashmere' | 'sage' | 'blush' | 'lavender'>('auto');
   const [slideCount, setSlideCount] = useState<number>(5);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [generationStep, setGenerationStep] = useState<string>('');
@@ -43,7 +44,7 @@ export const AiDeckGeneratorModal: React.FC<AiDeckGeneratorModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           topic: finalTopic,
-          tone,
+          themeId: tone,
           slideCount,
         }),
       });
@@ -63,6 +64,10 @@ export const AiDeckGeneratorModal: React.FC<AiDeckGeneratorModalProps> = ({
         title: data.title || finalTopic,
         subtitle: data.subtitle || 'Executive Presentation Deck',
         theme: data.theme || tone,
+        customTheme: data.customTheme,
+        sources: data.sources,
+        requirements: data.requirements,
+        designSystem: data.designSystem,
         slides: data.slides,
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -146,6 +151,7 @@ export const AiDeckGeneratorModal: React.FC<AiDeckGeneratorModalProps> = ({
                 disabled={isGenerating}
                 className="w-full bg-white border border-stone-200 rounded-xl p-2.5 text-xs text-stone-700 focus:outline-none focus:border-amber-400 shadow-2xs"
               >
+                <option value="auto">✨ Match my topic (auto)</option>
                 <option value="cashmere">Warm Cashmere & Cream</option>
                 <option value="sage">Eucalyptus & Soft Linen</option>
                 <option value="blush">Petal Rose & Champagne</option>
