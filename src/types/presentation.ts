@@ -1,0 +1,152 @@
+export type SlideLayout =
+  | 'hero-split'
+  | 'hero-full'
+  | 'editorial-split'
+  | 'supporting-aside'
+  | 'chart-metric'
+  | 'graphic-card'
+  | 'metric-trio'
+  | 'three-pillars'
+  | 'quote-spotlight'
+  | 'timeline-milestone'
+  | 'showcase-fullscreen';
+
+export type ThreeArchetype =
+  | 'sculpted-ribbon'
+  | 'organic-bloom'
+  | 'crystalline-gem'
+  | 'serene-arch'
+  | 'harmony-globe'
+  | 'fluid-wave';
+
+export type MaterialFinish = 'champagne' | 'rose-quartz' | 'sage' | 'alabaster' | 'pearl' | 'terracotta';
+
+export type CameraPreset = 'cinematic' | 'isometric' | 'front' | 'top-down';
+
+export type SlideTransition =
+  | 'cube-flip'
+  | 'depth-zoom'
+  | 'parallax-orbit'
+  | 'isometric-reveal'
+  | 'glass-fade';
+
+export interface SlideMetric {
+  label: string;
+  value: string;
+  trend?: string;
+  change?: string;
+}
+
+export interface SlideBullet {
+  title: string;
+  desc: string;
+  icon?: string;
+}
+
+export interface SlideQuote {
+  text: string;
+  author: string;
+  role: string;
+}
+
+export interface ThreeSettings {
+  material: MaterialFinish;
+  cameraAngle: CameraPreset;
+  animationSpeed: number;
+  wireframe: boolean;
+  exploded: number; // 0 to 1
+}
+
+export interface Slide {
+  id: string;
+  title: string;
+  eyebrow: string;
+  subtitle: string;
+  content: string;
+  bulletPoints: SlideBullet[];
+  metrics: SlideMetric[];
+  quote: SlideQuote;
+  layout: SlideLayout;
+  threeArchetype: ThreeArchetype;
+  threeSettings: ThreeSettings;
+  speakerNotes: string;
+  transition: SlideTransition;
+  imageUrl?: string;
+  imageKeyword?: string;
+  imageCaption?: string;
+  visualMode?: 'stock-image' | '3d-model' | 'data-diagram' | 'clean-graphic';
+  visualSubject?: string;
+  imageSearchQuery?: string;
+  visualLayoutType?: 'hero-full' | 'editorial-split' | 'supporting-aside' | 'chart-metric' | 'graphic-card';
+}
+
+export interface PresentationDesignSystem {
+  name: string;
+  palette: {
+    primary: string;
+    secondary: string;
+    accent: string;
+    surface: string;
+    text: string;
+  };
+  photographyStyle: string;
+  typography: {
+    headingFont: string;
+    bodyFont: string;
+  };
+}
+
+export interface ThemeConfig {
+  id: string;
+  name: string;
+  accent: string;
+  accentGlow: string;
+  bgGradient: string;
+  surfaceBg: string;
+  cardBorder: string;
+  textColor: string;
+  ambientLight: string;
+  keyLight: string;
+}
+
+export interface PresentationDeck {
+  id: string;
+  title: string;
+  subtitle: string;
+  theme: string;
+  designSystem?: PresentationDesignSystem;
+  slides: Slide[];
+  createdAt: number;
+  updatedAt: number;
+  version: number;
+}
+
+export interface VersionSnapshot {
+  id: string;
+  version: number;
+  timestamp: number;
+  author: string;
+  label: string;
+  deck: PresentationDeck;
+}
+
+export interface Collaborator {
+  id: string;
+  name: string;
+  role: string;
+  avatarBg: string;
+  color: string;
+  activeSlideId: string;
+  cursor?: { x: number; y: number };
+  status: 'online' | 'editing' | 'viewing';
+}
+
+export interface SlideComment {
+  id: string;
+  slideId: string;
+  author: string;
+  avatarBg: string;
+  content: string;
+  timestamp: number;
+  resolved: boolean;
+}

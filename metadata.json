@@ -1,0 +1,6 @@
+{
+  "name": "VividDeck 3D — Sophisticated 3D Presentation Studio",
+  "description": "Create classy, sophisticated 3D visual PowerPoint and Keynote presentations with AI slide assembly, real-time collaboration, cloud sync, and version recovery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
