@@ -1,0 +1,251 @@
+// Live stock-photo search used by server.ts.
+// Provider order: Pexels (if PEXELS_API_KEY) -> Unsplash (if UNSPLASH_ACCESS_KEY)
+//                 -> Openverse (free, no key) -> Wikimedia Commons (free, no key)
+//                 -> built-in curated library (always works).
+import { ALL_STOCK_PHOTOS, getStockImageForSlide } from '../src/utils/stockImages.ts';
+
+export interface ImageResult {
+  url: string;
+  thumb: string;
+  alt: string;
+  credit: string;
+  source: string;
+  link?: string;
+  width?: number;
+  height?: number;
+}
+
+const UA = 'VividDeck/1.0 (student presentation generator; Google AI Studio app)';
+const cache = new Map<string, { at: number; results: ImageResult[] }>();
+const CACHE_MS = 1000 * 60 * 30;
+
+const STOP_WORDS = new Set(
+  'a an and the of for with in on to from by at as is are be this that these those our your their its into over under about slide presentation deck image photo picture showing visual clean modern professional high quality landscape 16 9 style editorial lighting'.split(
+    ' '
+  )
+);
+
+/** Shorten long AI-written queries to the 2-5 words stock sites search best with. */
+export function simplifyQuery(q: string, maxWords = 5): string {
+  const words = (q || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 1 && !STOP_WORDS.has(w));
+  return Array.from(new Set(words)).slice(0, maxWords).join(' ');
+}
+
+async function fetchJson(url: string, headers: Record<string, string> = {}, timeoutMs = 7000): Promise<any> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json', ...headers }, signal: ctrl.signal });
+    if (!res.ok) throw new Error(`${new URL(url).hostname} responded ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function stripHtml(s: string): string {
+  return (s || '').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
+}
+
+async function searchPexels(q: string, n: number): Promise<ImageResult[]> {
+  const key = process.env.PEXELS_API_KEY;
+  if (!key) return [];
+  const data = await fetchJson(
+    `https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=${Math.min(n, 30)}&orientation=landscape`,
+    { Authorization: key }
+  );
+  return (data.photos || []).map((p: any) => ({
+    url: p.src?.large2x || p.src?.large || p.src?.original,
+    thumb: p.src?.medium || p.src?.small,
+    alt: p.alt || q,
+    credit: p.photographer || 'Pexels',
+    source: 'Pexels',
+    link: p.url,
+    width: p.width,
+    height: p.height,
+  }));
+}
+
+async function searchUnsplash(q: string, n: number): Promise<ImageResult[]> {
+  const key = process.env.UNSPLASH_ACCESS_KEY;
+  if (!key) return [];
+  const data = await fetchJson(
+    `https://api.unsplash.com/search/photos?query=${encodeURIComponent(q)}&per_page=${Math.min(n, 30)}&orientation=landscape&content_filter=high`,
+    { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' }
+  );
+  return (data.results || []).map((p: any) => ({
+    url: `${p.urls?.raw}&w=1600&q=80&fm=jpg&fit=crop&ar=16:9`,
+    thumb: p.urls?.small,
+    alt: p.alt_description || p.description || q,
+    credit: p.user?.name || 'Unsplash',
+    source: 'Unsplash',
+    link: p.links?.html,
+    width: p.width,
+    height: p.height,
+  }));
+}
+
+async function searchOpenverse(q: string, n: number): Promise<ImageResult[]> {
+  const data = await fetchJson(
+    `https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=${Math.min(n + 6, 20)}&license_type=commercial&mature=false&aspect_ratio=wide&size=large`
+  );
+  return (data.results || [])
+    .filter((p: any) => p.url && /\.(jpe?g|png)(\?|$)/i.test(p.url))
+    .map((p: any) => ({
+      url: p.url,
+      thumb: p.thumbnail || p.url,
+      alt: p.title || q,
+      credit: p.creator || p.provider || 'Openverse',
+      source: `Openverse${p.provider ? ` / ${p.provider}` : ''}`,
+      link: p.foreign_landing_url,
+      width: p.width,
+      height: p.height,
+    }));
+}
+
+async function searchWikimedia(q: string, n: number): Promise<ImageResult[]> {
+  const params = new URLSearchParams({
+    action: 'query',
+    format: 'json',
+    origin: '*',
+    generator: 'search',
+    gsrnamespace: '6',
+    gsrsearch: `${q} filetype:bitmap`,
+    gsrlimit: String(Math.min(n + 10, 30)),
+    prop: 'imageinfo',
+    iiprop: 'url|size|mime|extmetadata',
+    iiurlwidth: '1600',
+  });
+  const data = await fetchJson(`https://commons.wikimedia.org/w/api.php?${params}`);
+  const pages = Object.values(data?.query?.pages || {}) as any[];
+  return pages
+    .sort((a, b) => (a.index || 0) - (b.index || 0))
+    .map((p) => ({ p, info: p.imageinfo?.[0] }))
+    .filter(({ info }) => info && /image\/(jpeg|png)/.test(info.mime) && info.width >= 800 && info.width > info.height)
+    .map(({ p, info }) => ({
+      url: info.thumburl || info.url,
+      thumb: (info.thumburl || info.url).replace(/\/\d+px-/, '/480px-'),
+      alt: stripHtml(info.extmetadata?.ImageDescription?.value || p.title?.replace(/^File:/, '').replace(/\.\w+$/, '') || q).slice(0, 140),
+      credit: stripHtml(info.extmetadata?.Artist?.value || 'Wikimedia Commons').slice(0, 60),
+      source: 'Wikimedia Commons',
+      link: info.descriptionurl,
+      width: info.width,
+      height: info.height,
+    }));
+}
+
+function searchLibrary(q: string, n: number): ImageResult[] {
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const scored = ALL_STOCK_PHOTOS.map((p) => {
+    const hay = `${p.alt} ${p.caption} ${p.tags.join(' ')} ${p.category}`.toLowerCase();
+    return { p, score: terms.reduce((acc, t) => acc + (hay.includes(t) ? 1 : 0), 0) };
+  })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score);
+  return scored.slice(0, n).map(({ p }) => ({
+    url: p.url,
+    thumb: p.url.replace('w=1600', 'w=480'),
+    alt: p.alt,
+    credit: 'Unsplash (built-in library)',
+    source: 'Library',
+  }));
+}
+
+/** Search all providers until we have `count` unique landscape photos. */
+export async function searchImages(rawQuery: string, count = 12): Promise<ImageResult[]> {
+  const q = simplifyQuery(rawQuery) || rawQuery.trim();
+  if (!q) return [];
+  const cacheKey = `${q}|${count}`;
+  const hit = cache.get(cacheKey);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.results;
+
+  const providers: [string, (q: string, n: number) => Promise<ImageResult[]>][] = [
+    ['pexels', searchPexels],
+    ['unsplash', searchUnsplash],
+    ['openverse', searchOpenverse],
+    ['wikimedia', searchWikimedia],
+  ];
+
+  const out: ImageResult[] = [];
+  const seen = new Set<string>();
+  const add = (list: ImageResult[]) => {
+    for (const r of list) {
+      if (!r.url || seen.has(r.url)) continue;
+      seen.add(r.url);
+      out.push(r);
+    }
+  };
+
+  for (const [name, fn] of providers) {
+    if (out.length >= count) break;
+    try {
+      add(await fn(q, count));
+    } catch (err: any) {
+      console.warn(`[images] ${name} search failed for "${q}":`, err?.message || err);
+    }
+  }
+  // Retry with a shorter query if nothing came back
+  if (out.length === 0) {
+    const shorter = simplifyQuery(q, 2);
+    if (shorter && shorter !== q) {
+      for (const [name, fn] of providers) {
+        if (out.length >= count) break;
+        try {
+          add(await fn(shorter, count));
+        } catch (err: any) {
+          console.warn(`[images] ${name} retry failed for "${shorter}":`, err?.message || err);
+        }
+      }
+    }
+  }
+  if (out.length < count) add(searchLibrary(q, count - out.length));
+
+  const results = out.slice(0, count);
+  if (results.length) {
+    cache.set(cacheKey, { at: Date.now(), results });
+    if (cache.size > 300) cache.delete(cache.keys().next().value as string);
+  }
+  return results;
+}
+
+/** Pick one unique, relevant photo per slide (no photo is reused within a deck). */
+export async function resolveDeckImages(
+  slides: { title: string; eyebrow?: string; content?: string; imageSearchQuery?: string; visualSubject?: string }[],
+  topic: string
+): Promise<(ImageResult & { caption: string })[]> {
+  const queries = slides.map((s) => s.imageSearchQuery || s.visualSubject || `${s.title} ${topic}`);
+
+  // Search in parallel, 4 at a time
+  const candidates: ImageResult[][] = new Array(slides.length).fill(null).map(() => []);
+  let next = 0;
+  const worker = async () => {
+    while (next < slides.length) {
+      const i = next++;
+      try {
+        candidates[i] = await searchImages(queries[i], 8);
+        if (candidates[i].length < 2 && slides[i].title) {
+          candidates[i] = candidates[i].concat(await searchImages(`${slides[i].title} ${simplifyQuery(topic, 2)}`, 6));
+        }
+      } catch {
+        candidates[i] = [];
+      }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+
+  const used = new Set<string>();
+  return slides.map((s, i) => {
+    const pick = candidates[i].find((c) => !used.has(c.url) && c.source !== 'Library');
+    if (pick) {
+      used.add(pick.url);
+      return { ...pick, caption: pick.alt };
+    }
+    const lib = getStockImageForSlide(s.title || '', s.eyebrow || '', s.content || '', i, undefined, queries[i], s.visualSubject, used);
+    used.add(lib.url);
+    return { url: lib.url, thumb: lib.url, alt: lib.alt, caption: lib.caption, credit: 'Unsplash (built-in library)', source: 'Library' };
+  });
+}

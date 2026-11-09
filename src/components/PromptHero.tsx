@@ -1,7 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { PresentationDeck } from '../types/presentation';
-import { Sparkles, Wand2, Compass, Heart, Feather, Coffee, ArrowRight, AlertCircle, RefreshCw } from 'lucide-react';
+import { Sparkles, Wand2, Compass, Heart, Coffee, ArrowRight, AlertCircle, RefreshCw, Palette, ListChecks } from 'lucide-react';
 import { ThreeCanvas } from './ThreeCanvas';
+import { ThemePicker, ThemePreview } from './ThemePicker';
+import { getTheme, THEME_LIST } from '../data/themes';
+import { analyzePromptLocally, MAX_SLIDES } from '../utils/promptAnalysis';
 
 interface PromptHeroProps {
   onDeckGenerated: (deck: PresentationDeck) => void;
@@ -13,8 +16,27 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
   onExploreSample,
 }) => {
   const [topic, setTopic] = useState('');
-  const [tone, setTone] = useState<'cashmere' | 'sage' | 'blush' | 'lavender'>('cashmere');
-  const [slideCount, setSlideCount] = useState<number>(5);
+  const [themeId, setThemeId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('vividdeck_last_theme') || 'cashmere';
+    } catch {
+      return 'cashmere';
+    }
+  });
+  const [isThemePickerOpen, setIsThemePickerOpen] = useState(false);
+  // 'auto' = use the number in the prompt (or a sensible default)
+  const [slideCount, setSlideCount] = useState<number | 'auto'>('auto');
+  const selectedTheme = getTheme(themeId);
+  const detected = useMemo(() => analyzePromptLocally(topic), [topic]);
+
+  const chooseTheme = (id: string) => {
+    setThemeId(id);
+    try {
+      localStorage.setItem('vividdeck_last_theme', id);
+    } catch {
+      /* ignore */
+    }
+  };
   const [isGenerating, setIsGenerating] = useState(false);
   const [statusText, setStatusText] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -62,12 +84,12 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
     setStatusText('Sending prompt to Gemini AI model...');
 
     const t1 = setTimeout(() => {
-      setStatusText(`Crafting ${slideCount} custom slides with narrative and 3D visual geometry...`);
+      setStatusText('Reading your prompt: slide count, headings and must-haves...');
     }, 1500);
 
     const t2 = setTimeout(() => {
-      setStatusText('Assembling executive metrics, layout suggestions, and transitions...');
-    }, 4000);
+      setStatusText('Writing slides and searching for matching stock photos...');
+    }, 6000);
 
     try {
       const response = await fetch('/api/generate-deck', {
@@ -75,9 +97,9 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           topic: finalTopic,
-          tone,
+          themeId,
           slideCount,
-          audience: 'Executive Board & Key Stakeholders',
+          audience: 'General audience',
         }),
       });
 
@@ -95,7 +117,9 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
         id: `deck-${Date.now()}`,
         title: data.title || finalTopic,
         subtitle: data.subtitle || 'Executive Presentation Deck',
-        theme: data.theme || tone,
+        theme: themeId,
+        designSystem: data.designSystem,
+        requirements: data.requirements,
         slides: data.slides,
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -202,60 +226,89 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
                 if (errorMsg) setErrorMsg(null);
               }}
               disabled={isGenerating}
-              placeholder="e.g. Create a 5-slide presentation about artificial intelligence in business."
+              placeholder="e.g. Create a 7 slide presentation about business with these headings: Introduction, Market, Competitors, Strategy, Finances, Risks, Conclusion"
               className="w-full bg-stone-50/70 border border-stone-200 rounded-2xl p-4 text-stone-800 placeholder-stone-400 text-sm sm:text-base focus:outline-none focus:border-amber-400 focus:bg-white focus:ring-2 focus:ring-amber-100 transition-all leading-relaxed resize-none"
             />
           </div>
 
-          {/* Soft Style Selector Pills */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-sans font-medium text-stone-500">Color Palette:</span>
-              <div className="flex items-center gap-1.5">
-                {[
-                  { id: 'cashmere', label: 'Cashmere', dot: '#f5eedc' },
-                  { id: 'sage', label: 'Sage', dot: '#a7d7c5' },
-                  { id: 'blush', label: 'Rose', dot: '#fbcfe8' },
-                  { id: 'lavender', label: 'Lilac', dot: '#ede9fe' },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    disabled={isGenerating}
-                    onClick={() => setTone(t.id as any)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all ${
-                      tone === t.id
-                        ? 'bg-stone-900 text-white shadow-xs'
-                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                    }`}
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full border border-stone-300"
-                      style={{ backgroundColor: t.dot }}
-                    />
-                    <span>{t.label}</span>
-                  </button>
-                ))}
+          {/* Live "what I understood" preview of the prompt */}
+          {topic.trim().length > 8 && (detected.slideCount || detected.headings.length > 0) && (
+            <div className="p-3 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-900 space-y-1.5">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <ListChecks className="w-3.5 h-3.5" /> I'll follow these instructions exactly:
               </div>
+              {detected.slideCount && (
+                <div>
+                  • <strong>{detected.slideCount} slides</strong>
+                  {slideCount !== 'auto' && slideCount !== detected.slideCount ? ' (your prompt overrides the slide count setting)' : ''}
+                </div>
+              )}
+              {detected.headings.length > 0 && (
+                <div>
+                  • Headings, in order:{' '}
+                  {detected.headings.map((h, i) => (
+                    <span key={i} className="inline-block px-1.5 py-0.5 mr-1 mb-1 rounded-md bg-white border border-emerald-200">
+                      {i + 1}. {h}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {detected.mustInclude.length > 0 && <div>• Must include: {detected.mustInclude.join('; ')}</div>}
             </div>
+          )}
 
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-sans font-medium text-stone-500">Slide Count:</span>
-              {[3, 4, 5, 6].map((cnt) => (
+          {/* Theme + slide count */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <button
+              type="button"
+              disabled={isGenerating}
+              onClick={() => setIsThemePickerOpen(true)}
+              className="flex items-center gap-3 p-1.5 pr-3 rounded-2xl bg-stone-50 hover:bg-white border border-stone-200 hover:border-amber-300 transition-all text-left"
+              title="Choose from 100 themes"
+            >
+              <div className="w-20 shrink-0">
+                <ThemePreview theme={selectedTheme} />
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-stone-400 font-semibold">Theme</div>
+                <div className="text-xs font-semibold text-stone-800">{selectedTheme.paletteName}</div>
+                <div className="text-[10px] text-stone-500">{selectedTheme.familyName}</div>
+              </div>
+              <span className="ml-1 flex items-center gap-1 text-[11px] font-medium text-amber-700">
+                <Palette className="w-3.5 h-3.5" /> Browse {THEME_LIST.length}
+              </span>
+            </button>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs font-sans font-medium text-stone-500">Slides:</span>
+              {(['auto', 3, 5, 7, 10] as const).map((cnt) => (
                 <button
                   key={cnt}
                   type="button"
                   disabled={isGenerating}
                   onClick={() => setSlideCount(cnt)}
-                  className={`w-7 h-7 rounded-full text-xs font-medium transition-all ${
-                    slideCount === cnt
-                      ? 'bg-amber-600 text-white shadow-xs font-bold'
-                      : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                  className={`h-7 min-w-7 px-2 rounded-full text-xs font-medium transition-all ${
+                    slideCount === cnt ? 'bg-amber-600 text-white shadow-xs font-bold' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
                   }`}
+                  title={cnt === 'auto' ? 'Use the number in my prompt (or pick for me)' : `${cnt} slides`}
                 >
-                  {cnt}
+                  {cnt === 'auto' ? 'Auto' : cnt}
                 </button>
               ))}
+              <input
+                type="number"
+                min={1}
+                max={MAX_SLIDES}
+                disabled={isGenerating}
+                value={typeof slideCount === 'number' && ![3, 5, 7, 10].includes(slideCount) ? slideCount : ''}
+                onChange={(e) => {
+                  const v = parseInt(e.target.value, 10);
+                  setSlideCount(Number.isFinite(v) ? Math.min(MAX_SLIDES, Math.max(1, v)) : 'auto');
+                }}
+                placeholder="#"
+                className="w-12 h-7 rounded-full bg-stone-100 text-xs text-center text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-300"
+                title={`Any number from 1 to ${MAX_SLIDES}`}
+              />
             </div>
           </div>
 
@@ -272,7 +325,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
           {/* Action Button */}
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-stone-100">
             <span className="text-xs text-stone-500 font-sans">
-              Connected directly to Google Gemini model
+              Gemini writes it · stock photos found online · export to PowerPoint
             </span>
 
             <button
@@ -288,7 +341,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
               ) : (
                 <>
                   <Wand2 className="w-4 h-4" />
-                  <span>Create 3D Presentation</span>
+                  <span>Create Presentation</span>
                 </>
               )}
             </button>
@@ -338,6 +391,12 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
       <footer className="relative z-10 max-w-4xl mx-auto w-full text-center text-xs text-stone-500 font-sans pt-4 border-t border-stone-200/50">
         VividDeck 3D Studio • Real-time AI Generation, 3D Canvas & Cross-Platform Sync
       </footer>
+      <ThemePicker
+        isOpen={isThemePickerOpen}
+        selectedId={themeId}
+        onSelect={chooseTheme}
+        onClose={() => setIsThemePickerOpen(false)}
+      />
     </div>
   );
 };

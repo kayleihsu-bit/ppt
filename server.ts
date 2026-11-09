@@ -4,6 +4,10 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import { getStockImageForSlide } from './src/utils/stockImages.ts';
+import { analyzePromptLocally, buildSlidePlan, clampSlides, sameHeading, MAX_SLIDES } from './src/utils/promptAnalysis.ts';
+import { getTheme, getResolved } from './src/data/themes.ts';
+import { searchImages, resolveDeckImages } from './server/imageSearch.ts';
+import { buildPptx, fetchSlideImage } from './server/pptx.ts';
 
 dotenv.config();
 
@@ -13,7 +17,7 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 // Initialize Gemini SDK with User-Agent telemetry
 const apiKey = process.env.GEMINI_API_KEY;
@@ -30,41 +34,31 @@ const ai = apiKey
 
 const VALID_LAYOUTS = [
   'hero-split',
-  'three-pillars',
+  'hero-full',
+  'editorial-split',
+  'supporting-aside',
+  'chart-metric',
   'metric-trio',
-  'timeline-milestone',
+  'three-pillars',
   'quote-spotlight',
+  'timeline-milestone',
   'showcase-fullscreen',
 ];
 
-const VALID_ARCHETYPES = [
-  'sculpted-ribbon',
-  'organic-bloom',
-  'crystalline-gem',
-  'serene-arch',
-  'harmony-globe',
-  'fluid-wave',
-];
+const VALID_ARCHETYPES = ['sculpted-ribbon', 'organic-bloom', 'crystalline-gem', 'serene-arch', 'harmony-globe', 'fluid-wave'];
+const VALID_MATERIALS = ['champagne', 'rose-quartz', 'sage', 'alabaster', 'pearl', 'terracotta'];
+const VALID_TRANSITIONS = ['glass-fade', 'depth-zoom', 'parallax-orbit', 'isometric-reveal', 'cube-flip'];
 
-const VALID_MATERIALS = [
-  'champagne',
-  'rose-quartz',
-  'sage',
-  'alabaster',
-  'pearl',
-  'terracotta',
-];
-
-const VALID_TRANSITIONS = [
-  'glass-fade',
-  'depth-zoom',
-  'parallax-orbit',
-  'isometric-reveal',
-  'cube-flip',
+// Fleet of Flash models, tried in order until one answers
+const CANDIDATE_MODELS = [
+  { name: 'gemini-3-flash-preview', timeout: 55000 },
+  { name: 'gemini-3.5-flash', timeout: 55000 },
+  { name: 'gemini-flash-lite-latest', timeout: 55000 },
+  { name: 'gemini-3.8-flash', timeout: 60000 },
 ];
 
 // Helper: Call Gemini model with timeout
-async function generateWithModel(modelName: string, prompt: string, timeoutMs: number) {
+async function generateWithModel(modelName: string, prompt: string, timeoutMs: number, temperature = 0.7) {
   if (!ai) throw new Error('GEMINI_API_KEY is not configured on the server.');
 
   const callPromise = ai.models.generateContent({
@@ -72,7 +66,7 @@ async function generateWithModel(modelName: string, prompt: string, timeoutMs: n
     contents: prompt,
     config: {
       responseMimeType: 'application/json',
-      temperature: 0.7,
+      temperature,
     },
   });
 
@@ -83,269 +77,442 @@ async function generateWithModel(modelName: string, prompt: string, timeoutMs: n
   return Promise.race([callPromise, timeoutPromise]);
 }
 
+function parseJson(text: string): any {
+  let clean = (text || '').trim();
+  if (clean.startsWith('```')) clean = clean.replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '');
+  try {
+    return JSON.parse(clean);
+  } catch {
+    // Salvage the outermost JSON object if the model added extra text
+    const start = clean.indexOf('{');
+    const end = clean.lastIndexOf('}');
+    if (start >= 0 && end > start) return JSON.parse(clean.slice(start, end + 1));
+    throw new Error('Model returned invalid JSON');
+  }
+}
+
+/** Ask Gemini for JSON, falling back through the model list. */
+async function askGeminiJson(prompt: string, validate: (data: any) => boolean, temperature = 0.7): Promise<any> {
+  let lastError: any = null;
+  for (const candidate of CANDIDATE_MODELS) {
+    try {
+      const response = await generateWithModel(candidate.name, prompt, candidate.timeout, temperature);
+      const data = parseJson(response.text || '');
+      if (validate(data)) return data;
+      lastError = new Error(`Model ${candidate.name} returned an unexpected structure`);
+    } catch (err: any) {
+      console.warn(`[API] ${candidate.name} failed:`, err?.message || err);
+      lastError = err;
+    }
+  }
+  throw lastError || new Error('All Gemini models failed');
+}
+
+// ---------------------------------------------------------------------------
+// STEP 1: Understand the prompt (rules + Gemini) and lock in the requirements
+// ---------------------------------------------------------------------------
+interface DeckRequirements {
+  topic: string;
+  deckTitle: string;
+  deckSubtitle: string;
+  audience: string;
+  tone: string;
+  slideCount: number;
+  slideCountSource: 'prompt' | 'selector' | 'default';
+  headings: string[];
+  mustInclude: string[];
+  plan: (string | null)[];
+}
+
+async function analyzePrompt(userPrompt: string, selectorCount: number | null, fallbackAudience: string): Promise<DeckRequirements> {
+  const local = analyzePromptLocally(userPrompt);
+
+  let gem: any = {};
+  try {
+    gem = await askGeminiJson(
+      `You read presentation requests and extract the user's EXACT requirements. Do not invent requirements.
+USER REQUEST: """${userPrompt}"""
+
+Return JSON:
+{
+  "topic": "the subject of the presentation in a few words",
+  "deckTitle": "a strong title for the deck",
+  "deckSubtitle": "one-line subtitle",
+  "audience": "who it is for (use what the user said, else a sensible guess)",
+  "tone": "tone/style the user asked for, else 'clear and professional'",
+  "slideCount": number or null (ONLY if the user stated how many slides/pages),
+  "explicitHeadings": ["only slide headings/titles/sections the user explicitly listed, copied word-for-word, in order; [] if none"],
+  "mustInclude": ["other specific things the user said must be included (e.g. 'a SWOT analysis', 'pricing', 'sources'); [] if none"]
+}`,
+      (d) => d && typeof d === 'object',
+      0.1
+    );
+  } catch (err: any) {
+    console.warn('[API] Prompt analysis by Gemini failed, using rule-based analysis only:', err?.message || err);
+  }
+
+  // Headings: explicit rule-based detection wins (exact wording); otherwise Gemini's explicit list
+  const gemHeadings: string[] = Array.isArray(gem.explicitHeadings)
+    ? gem.explicitHeadings.map((h: any) => String(h).trim()).filter(Boolean).slice(0, MAX_SLIDES)
+    : [];
+  const headings = local.headings.length ? local.headings.slice(0, MAX_SLIDES) : gemHeadings;
+
+  // Slide count priority: number in the prompt > slide-count selector > number of headings > default 6
+  let slideCount: number;
+  let slideCountSource: DeckRequirements['slideCountSource'];
+  const gemCount = Number(gem.slideCount);
+  if (local.slideCount) {
+    slideCount = local.slideCount;
+    slideCountSource = 'prompt';
+  } else if (Number.isFinite(gemCount) && gemCount > 0) {
+    slideCount = clampSlides(gemCount);
+    slideCountSource = 'prompt';
+  } else if (selectorCount) {
+    slideCount = clampSlides(selectorCount);
+    slideCountSource = 'selector';
+  } else if (headings.length) {
+    slideCount = headings.length;
+    slideCountSource = 'prompt';
+  } else {
+    slideCount = 6;
+    slideCountSource = 'default';
+  }
+
+  const plan = buildSlidePlan(slideCount, headings);
+  // Merge must-include items from both analyses, skipping near-duplicates ("a SWOT analysis" vs "SWOT analysis")
+  const norm = (x: string) => x.toLowerCase().replace(/\b(a|an|the|some)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const mustInclude: string[] = [];
+  for (const item of [...(local.mustInclude || []), ...(Array.isArray(gem.mustInclude) ? gem.mustInclude.map(String) : [])]) {
+    const k = norm(item);
+    if (k && !mustInclude.some((m) => norm(m).includes(k) || k.includes(norm(m)))) mustInclude.push(item.trim());
+  }
+  mustInclude.splice(8);
+
+  return {
+    topic: String(gem.topic || local.topic || userPrompt).slice(0, 160),
+    deckTitle: String(gem.deckTitle || local.topic || userPrompt).slice(0, 120),
+    deckSubtitle: String(gem.deckSubtitle || ''),
+    audience: String(gem.audience || fallbackAudience),
+    tone: String(gem.tone || 'clear and professional'),
+    slideCount: plan.length,
+    slideCountSource,
+    headings,
+    mustInclude,
+    plan,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// STEP 2: Write the slides, a few at a time, following the plan exactly
+// ---------------------------------------------------------------------------
+function chunkPrompt(req: DeckRequirements, userPrompt: string, start: number, end: number, themeName: string): string {
+  const outline = req.plan
+    .map((t, i) => `  ${i + 1}. ${t ? `"${t}"  (REQUIRED TITLE - use exactly)` : '(you choose a fitting title)'}`)
+    .join('\n');
+  const wanted = req.plan.slice(start, end).map((t, k) => {
+    const n = start + k + 1;
+    return `- Slide ${n}: ${t ? `title MUST be exactly "${t}"` : n === 1 ? 'opening/title slide (you choose the title)' : n === req.plan.length ? 'closing slide: conclusion / key takeaways (you choose the title)' : 'you choose the title; it should extend the section before it'}`;
+  });
+
+  return `You are an expert presentation writer creating slides for a ${req.slideCount}-slide deck.
+
+ORIGINAL USER REQUEST (follow every instruction in it): """${userPrompt}"""
+TOPIC: ${req.topic}
+AUDIENCE: ${req.audience}
+TONE: ${req.tone}
+VISUAL THEME: ${themeName}
+${req.mustInclude.length ? `MUST INCLUDE somewhere in the deck: ${req.mustInclude.join('; ')}\n` : ''}
+FULL DECK OUTLINE (so slides flow together and never repeat each other):
+${outline}
+
+WRITE ONLY THESE ${end - start} SLIDE(S):
+${wanted.join('\n')}
+
+RULES:
+1. Return exactly ${end - start} slide(s), in order. Required titles must be copied exactly, character for character.
+2. Content must be specific to the topic and to that slide's title. No generic filler, no lorem ipsum.
+3. "content": 1-3 clear sentences (max 60 words). Each bullet: short title (2-6 words) + one sentence "desc" (max 22 words).
+4. "metrics": 3 items. Use well-known approximate figures or clearly labelled estimates (add "est." to the trend). Never present invented numbers as exact facts.
+5. "kind": choose the best format for the slide: "story" (text + photo), "pillars" (3 key points), "metrics" (numbers matter), "timeline" (steps/phases/history - give 4 bullets), "quote" (a real, correctly attributed quote fits), or "hero" (title / big statement).
+6. "imageSearchQuery": 2-5 plain words a stock photo site would understand, describing a photo that supports THIS slide's message (e.g. "coffee farmers harvesting beans"). Never just repeat the deck topic.
+7. "speakerNotes": 2-4 sentences the presenter can say out loud.
+8. "quote": only use real quotes with the real author; if unsure, use a key takeaway with author "Key Takeaway".
+
+Respond ONLY with JSON:
+{
+  "slides": [
+    {
+      "title": "...",
+      "eyebrow": "short section label, e.g. 02 / MARKET",
+      "subtitle": "...",
+      "content": "...",
+      "kind": "story",
+      "visualSubject": "what the photo should show",
+      "imageSearchQuery": "...",
+      "bulletPoints": [{ "title": "...", "desc": "..." }, { "title": "...", "desc": "..." }, { "title": "...", "desc": "..." }],
+      "metrics": [{ "label": "...", "value": "...", "trend": "...", "change": "..." }, { "label": "...", "value": "...", "trend": "...", "change": "..." }, { "label": "...", "value": "...", "trend": "...", "change": "..." }],
+      "quote": { "text": "...", "author": "...", "role": "..." },
+      "speakerNotes": "..."
+    }
+  ]
+}`;
+}
+
+const KIND_TO_LAYOUT: Record<string, string> = {
+  hero: 'hero-full',
+  story: 'hero-split',
+  pillars: 'three-pillars',
+  metrics: 'chart-metric',
+  timeline: 'timeline-milestone',
+  quote: 'quote-spotlight',
+};
+
+function pickLayout(kind: string | undefined, index: number, total: number, sequence: string[]): string {
+  // The theme family decides the "default" look; the slide's content type can override it.
+  const familyLayout = sequence[index % sequence.length];
+  if (index === 0) return sequence.includes('hero-full') ? 'hero-full' : sequence[0];
+  const fromKind = kind ? KIND_TO_LAYOUT[kind] : undefined;
+  if (fromKind && fromKind !== 'hero-full' && fromKind !== 'hero-split') return fromKind;
+  if (fromKind === 'hero-split') {
+    // "story" slides use the family's preferred text+photo layout
+    return ['hero-split', 'editorial-split', 'showcase-fullscreen', 'hero-full'].includes(familyLayout) ? familyLayout : 'editorial-split';
+  }
+  if (index === total - 1 && familyLayout === 'showcase-fullscreen') return 'hero-split';
+  return familyLayout;
+}
+
+function fallbackSlide(title: string | null, n: number, topic: string): any {
+  return {
+    title: title || (n === 1 ? topic : `${topic}: Key Point ${n}`),
+    eyebrow: `${String(n).padStart(2, '0')} / ${topic.toUpperCase().slice(0, 24)}`,
+    subtitle: '',
+    content: 'Add your key message for this slide here.',
+    kind: 'story',
+    imageSearchQuery: `${title || ''} ${topic}`.trim(),
+    bulletPoints: [],
+    metrics: [],
+    speakerNotes: '',
+  };
+}
+
+async function writeSlides(req: DeckRequirements, userPrompt: string, themeName: string): Promise<any[]> {
+  const CHUNK = 5;
+  const ranges: [number, number][] = [];
+  for (let i = 0; i < req.plan.length; i += CHUNK) ranges.push([i, Math.min(i + CHUNK, req.plan.length)]);
+
+  const results = await Promise.all(
+    ranges.map(async ([start, end]) => {
+      const want = end - start;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const data = await askGeminiJson(
+            chunkPrompt(req, userPrompt, start, end, themeName),
+            (d) => d && Array.isArray(d.slides) && d.slides.length > 0
+          );
+          const slides = data.slides.slice(0, want);
+          if (slides.length === want || attempt === 1) return slides;
+        } catch (err: any) {
+          console.warn(`[API] Writing slides ${start + 1}-${end} failed (attempt ${attempt + 1}):`, err?.message || err);
+        }
+      }
+      return [];
+    })
+  );
+
+  // Stitch chunks back together and fill any gaps so the count is ALWAYS exact
+  const all: any[] = [];
+  ranges.forEach(([start, end], r) => {
+    for (let i = start; i < end; i++) {
+      all.push(results[r][i - start] || fallbackSlide(req.plan[i], i + 1, req.topic));
+    }
+  });
+  if (all.every((s) => s.content === 'Add your key message for this slide here.')) {
+    throw new Error('Gemini could not write the slides. Please try again in a moment.');
+  }
+  return all;
+}
+
+function normaliseSlide(s: any, idx: number, total: number, req: DeckRequirements, sequence: string[]) {
+  const fixedTitle = req.plan[idx];
+  const layout = pickLayout(s.kind, idx, total, sequence);
+  const bulletCount = layout === 'timeline-milestone' ? 4 : 3;
+  const bullets = Array.isArray(s.bulletPoints)
+    ? s.bulletPoints
+        .slice(0, bulletCount)
+        .map((b: any) => ({ title: typeof b === 'string' ? b : String(b?.title || ''), desc: typeof b === 'string' ? '' : String(b?.desc || '') }))
+        .filter((b: any) => b.title)
+    : [];
+  const metrics = Array.isArray(s.metrics)
+    ? s.metrics
+        .slice(0, 3)
+        .map((m: any) => ({ label: String(m?.label || ''), value: String(m?.value || ''), trend: String(m?.trend || ''), change: String(m?.change || '') }))
+        .filter((m: any) => m.label && m.value)
+    : [];
+
+  return {
+    id: `slide-${Date.now()}-${idx + 1}`,
+    // Required headings are forced verbatim, no matter what the model wrote
+    title: fixedTitle || String(s.title || `Slide ${idx + 1}`),
+    eyebrow: String(s.eyebrow || `${String(idx + 1).padStart(2, '0')} / ${req.topic.toUpperCase().slice(0, 24)}`),
+    subtitle: String(s.subtitle || ''),
+    content: String(s.content || ''),
+    visualSubject: String(s.visualSubject || s.imageSearchQuery || s.title || ''),
+    imageSearchQuery: String(s.imageSearchQuery || `${fixedTitle || s.title || ''} ${req.topic}`),
+    visualLayoutType: layout === 'hero-full' ? 'hero-full' : layout === 'chart-metric' ? 'chart-metric' : 'editorial-split',
+    bulletPoints: bullets,
+    metrics,
+    quote:
+      s.quote && typeof s.quote.text === 'string' && s.quote.text.trim()
+        ? { text: s.quote.text, author: String(s.quote.author || 'Key Takeaway'), role: String(s.quote.role || '') }
+        : { text: String(s.content || '').slice(0, 160), author: 'Key Takeaway', role: req.topic },
+    layout,
+    threeArchetype: VALID_ARCHETYPES[idx % VALID_ARCHETYPES.length],
+    threeSettings: {
+      material: VALID_MATERIALS[idx % VALID_MATERIALS.length],
+      cameraAngle: 'cinematic',
+      animationSpeed: 0.8,
+      wireframe: false,
+      exploded: 0,
+    },
+    speakerNotes: String(s.speakerNotes || ''),
+    transition: VALID_TRANSITIONS[idx % VALID_TRANSITIONS.length],
+    visualMode: 'stock-image',
+  };
+}
+
+function buildChecks(req: DeckRequirements, slides: any[]) {
+  const checks: { label: string; passed: boolean }[] = [];
+  checks.push({
+    label: `${req.slideCount} slides${req.slideCountSource === 'prompt' ? ' (as requested)' : req.slideCountSource === 'selector' ? ' (from slide count setting)' : ''}`,
+    passed: slides.length === req.slideCount,
+  });
+  if (req.headings.length) {
+    const used = req.headings.filter((h) => slides.some((s) => sameHeading(s.title, h))).length;
+    checks.push({ label: `${used}/${req.headings.length} of your headings used word-for-word, in order`, passed: used === req.headings.length });
+  }
+  const deckText = JSON.stringify(slides).toLowerCase();
+  for (const item of req.mustInclude) {
+    const words = item.toLowerCase().split(/\s+/).filter((w) => w.length > 3);
+    const hit = words.length === 0 || words.filter((w) => deckText.includes(w)).length >= Math.ceil(words.length / 2);
+    checks.push({ label: `Includes: ${item}`, passed: hit });
+  }
+  const withPhotos = slides.filter((s) => s.imageUrl && s.imageSource !== 'Library').length;
+  checks.push({ label: `${withPhotos}/${slides.length} slides got a topic-matched online photo`, passed: withPhotos >= Math.ceil(slides.length / 2) });
+  return checks;
+}
+
 // API: Generate Deck with Gemini AI
 app.post('/api/generate-deck', async (req, res) => {
-  const { topic, tone = 'cashmere', slideCount = 5, audience = 'Executive and business stakeholders' } = req.body;
+  const { topic, tone, themeId, slideCount, audience = 'General audience' } = req.body || {};
 
   if (!topic || typeof topic !== 'string' || !topic.trim()) {
     return res.status(400).json({ error: 'A prompt topic is required to generate a presentation.' });
   }
-
   if (!ai) {
     return res.status(500).json({ error: 'Gemini API is not initialized. Please ensure GEMINI_API_KEY is set.' });
   }
 
-  const targetCount = Math.min(Math.max(Number(slideCount) || 5, 3), 8);
+  const userPrompt = topic.trim().slice(0, 6000);
+  const theme = getResolved(getTheme(themeId || tone));
+  const selector = slideCount === 'auto' || slideCount === undefined || slideCount === null ? null : Number(slideCount) || null;
 
-  const prompt = `You are an elite, world-class presentation designer and executive strategist.
-Follow these VISUAL DESIGN AND IMAGE CONSISTENCY RULES to generate a cohesive, professional 16:9 presentation deck:
+  try {
+    const requirements = await analyzePrompt(userPrompt, selector, audience);
+    console.log(`[API] Plan: ${requirements.slideCount} slides (${requirements.slideCountSource}), headings: ${requirements.headings.length}`);
 
-VISUAL DESIGN AND IMAGE CONSISTENCY RULES:
-1. Establish a presentation-wide design system:
-   - A consistent colour palette of 3–5 colours (primary, secondary, accent, surface, text)
-   - One consistent photography or illustration style (e.g., "Warm natural daylight, clean architectural lines, muted editorial tones, landscape 16:9")
-   - Consistent typography, margins, spacing and alignment
-   - A clear visual hierarchy and 16:9 widescreen format
-2. Analyse each slide's specific message and identify the most relevant visual subject.
-3. For every slide, create a specific image search query based on the actual content of that slide, rather than reusing the user's overall presentation topic.
-4. Prefer high-quality, relevant images with consistent lighting, colour treatment, perspective and composition. Prefer landscape images for wide layouts.
-5. Use a mix of visual layouts:
-   - Slide 1: Full-bleed hero photography for opening slides ("hero-full" or "hero-split")
-   - Slide 2: Large editorial images for important ideas ("editorial-split")
-   - Slide 3: Charts, diagrams and icons when they communicate better than photography ("chart-metric")
-   - Slide 4: Smaller supporting images for explanatory slides ("supporting-aside" or "three-pillars")
-   - Slide 5+: Forward roadmap or executive quote ("quote-spotlight" or "timeline-milestone")
-6. Never select an image solely because it contains a keyword from the prompt. It must visually support the slide's message.
-7. Avoid repeating the same image, unrelated stock photos, inconsistent illustration styles and excessive decoration.
-8. Preserve whitespace and ensure text remains readable. Images must not overlap titles, body text or key data.
-9. If no relevant image is available, use a suitable generated visual or a clean graphic layout instead.
-10. Keep the design system consistent across all slides, while varying the composition enough to avoid repetition.
+    const raw = await writeSlides(requirements, userPrompt, theme.name);
+    const slides = raw.map((s, i) => normaliseSlide(s, i, raw.length, requirements, theme.layoutSequence as string[]));
 
-USER PROMPT: "${topic.trim()}"
-TONE: "${tone}"
-AUDIENCE: "${audience}"
-EXACT SLIDE COUNT: ${targetCount} slides.
+    // Live stock photos for every slide (unique per deck)
+    const photos = await resolveDeckImages(slides, requirements.topic);
+    slides.forEach((s: any, i) => {
+      const p = photos[i];
+      s.imageUrl = p.url;
+      s.imageCaption = p.caption;
+      s.imageKeyword = p.alt;
+      s.imageCredit = p.credit;
+      s.imageSource = p.source;
+      s.imageLink = p.link;
+    });
 
-Respond strictly in valid JSON matching this schema:
-{
-  "title": "Presentation Title",
-  "subtitle": "Presentation Subtitle",
-  "theme": "${tone}",
-  "designSystem": {
-    "name": "Name of Design System Style",
-    "palette": {
-      "primary": "#1e293b",
-      "secondary": "#475569",
-      "accent": "#d97706",
-      "surface": "#ffffff",
-      "text": "#0f172a"
-    },
-    "photographyStyle": "Natural ambient daylight, architectural perspective, muted editorial tones, landscape 16:9",
-    "typography": {
-      "headingFont": "Playfair Display, serif",
-      "bodyFont": "Inter, sans-serif"
-    }
-  },
-  "slides": [
-    {
-      "id": "slide-1",
-      "title": "Slide Title",
-      "eyebrow": "01 / SECTION",
-      "subtitle": "Slide Subtitle",
-      "content": "Deep strategic paragraph...",
-      "visualSubject": "Specific visual subject analyzed specifically for this slide (e.g. Modern autonomous robotics in high-precision laboratory)",
-      "imageSearchQuery": "autonomous robotics precision laboratory clean lighting",
-      "visualLayoutType": "hero-full",
-      "bulletPoints": [
-        { "title": "Point 1", "desc": "Description..." },
-        { "title": "Point 2", "desc": "Description..." },
-        { "title": "Point 3", "desc": "Description..." }
-      ],
-      "metrics": [
-        { "label": "Metric 1", "value": "Val 1", "trend": "Trend 1", "change": "+X%" },
-        { "label": "Metric 2", "value": "Val 2", "trend": "Trend 2", "change": "+X%" },
-        { "label": "Metric 3", "value": "Val 3", "trend": "Trend 3", "change": "+X%" }
-      ],
-      "quote": {
-        "text": "Quote text",
-        "author": "Author Name",
-        "role": "Role & Company"
+    const checks = buildChecks(requirements, slides);
+
+    return res.json({
+      title: requirements.deckTitle,
+      subtitle: requirements.deckSubtitle || `${requirements.slideCount}-slide presentation`,
+      theme: theme.id,
+      designSystem: {
+        name: theme.name,
+        palette: { primary: theme.textColor, secondary: theme.muted, accent: theme.accent, surface: theme.surface, text: theme.textColor },
+        photographyStyle: 'Topic-matched stock photography',
+        typography: { headingFont: theme.headingFont, bodyFont: theme.bodyFont },
       },
-      "layout": "hero-split",
-      "threeArchetype": "sculpted-ribbon",
-      "threeSettings": {
-        "material": "champagne",
-        "cameraAngle": "cinematic",
-        "animationSpeed": 0.8,
-        "wireframe": false,
-        "exploded": 0
+      requirements: {
+        slideCount: requirements.slideCount,
+        slideCountSource: requirements.slideCountSource,
+        headings: requirements.headings,
+        slidePlan: slides.map((s: any) => s.title),
+        topic: requirements.topic,
+        audience: requirements.audience,
+        tone: requirements.tone,
+        mustInclude: requirements.mustInclude,
+        checks,
       },
-      "speakerNotes": "Actionable presenter notes...",
-      "transition": "glass-fade"
-    }
-  ]
-}`;
-
-  // Fleet of responsive Flash models tested for real-time deck generation
-  const candidateModels = [
-    { name: 'gemini-3-flash-preview', timeout: 55000 },
-    { name: 'gemini-3.5-flash', timeout: 55000 },
-    { name: 'gemini-flash-lite-latest', timeout: 55000 },
-    { name: 'gemini-3.8-flash', timeout: 60000 },
-  ];
-
-  let lastError: any = null;
-
-  for (const candidate of candidateModels) {
-    try {
-      console.log(`[API] Attempting deck generation with model: ${candidate.name}...`);
-      const response = await generateWithModel(candidate.name, prompt, candidate.timeout);
-
-      const responseText = response.text?.trim() || '';
-      let cleanJson = responseText;
-      if (cleanJson.startsWith('```json')) {
-        cleanJson = cleanJson.replace(/^```json\s*/, '').replace(/\s*```$/, '');
-      } else if (cleanJson.startsWith('```')) {
-        cleanJson = cleanJson.replace(/^```\s*/, '').replace(/\s*```$/, '');
-      }
-
-      const parsedDeck = JSON.parse(cleanJson);
-
-      if (parsedDeck && Array.isArray(parsedDeck.slides) && parsedDeck.slides.length > 0) {
-        // Track used image URLs within this presentation to strictly enforce Rule 7 (Zero duplicate images)
-        const usedImageUrls = new Set<string>();
-
-        // Layout mapping to satisfy Rule 5: Mix of visual layouts
-        const layoutSequence = [
-          'hero-split',
-          'editorial-split',
-          'chart-metric',
-          'three-pillars',
-          'quote-spotlight',
-          'timeline-milestone',
-        ];
-
-        // Validate and sanitize slides to ensure full compatibility with the visual design system
-        parsedDeck.slides = parsedDeck.slides.map((s: any, idx: number) => {
-          const visualLayoutType = s.visualLayoutType || (idx === 0 ? 'hero-full' : idx === 2 ? 'chart-metric' : 'editorial-split');
-          const visualSubject = s.visualSubject || `${s.title} visual representation`;
-          const imageSearchQuery = s.imageSearchQuery || `${topic} ${s.title}`;
-
-          const resolvedStock = getStockImageForSlide(
-            s.title || '',
-            s.eyebrow || '',
-            s.content || '',
-            idx,
-            s.imageUrl,
-            imageSearchQuery,
-            visualSubject,
-            usedImageUrls
-          );
-
-          // Mark image as used in this deck so no duplicate photo is picked
-          usedImageUrls.add(resolvedStock.url);
-
-          const slideLayout =
-            s.layout && (VALID_LAYOUTS.includes(s.layout) || ['hero-full', 'editorial-split', 'supporting-aside', 'chart-metric', 'graphic-card'].includes(s.layout))
-              ? s.layout
-              : layoutSequence[idx % layoutSequence.length];
-
-          return {
-            id: s.id || `slide-${Date.now()}-${idx + 1}`,
-            title: s.title || `Slide ${idx + 1}`,
-            eyebrow: s.eyebrow || `0${idx + 1} / STRATEGY`,
-            subtitle: s.subtitle || '',
-            content: s.content || '',
-            visualSubject,
-            imageSearchQuery,
-            visualLayoutType,
-            bulletPoints: Array.isArray(s.bulletPoints) && s.bulletPoints.length > 0
-              ? s.bulletPoints.slice(0, 3).map((b: any) => ({
-                  title: typeof b === 'string' ? b : b.title || 'Key Principle',
-                  desc: typeof b === 'string' ? '' : b.desc || '',
-                }))
-              : [
-                  { title: 'Core Advantage', desc: 'Accelerated execution across workflows.' },
-                  { title: 'System Scalability', desc: 'Predictable high-availability performance.' },
-                  { title: 'Measurable Value', desc: 'Concrete operational return on investment.' },
-                ],
-            metrics: Array.isArray(s.metrics) && s.metrics.length > 0
-              ? s.metrics.slice(0, 3).map((m: any) => ({
-                  label: m.label || 'Efficiency',
-                  value: m.value || '+25%',
-                  trend: m.trend || 'Benchmark',
-                  change: m.change || '+10%',
-                }))
-              : [
-                  { label: 'Uplift', value: '+35%', trend: 'Operational growth', change: 'Positive' },
-                  { label: 'Cycle Time', value: '-42%', trend: 'Reduction', change: 'Optimized' },
-                  { label: 'Adoption', value: '88%', trend: 'Enterprise rate', change: 'Strong' },
-                ],
-            quote: s.quote && typeof s.quote.text === 'string'
-              ? s.quote
-              : {
-                  text: 'The best competitive advantage is clarity of purpose executed with relentless precision.',
-                  author: 'Executive Leadership',
-                  role: 'Strategic Advisory Council',
-                },
-            layout: slideLayout,
-            threeArchetype: VALID_ARCHETYPES.includes(s.threeArchetype)
-              ? s.threeArchetype
-              : VALID_ARCHETYPES[idx % VALID_ARCHETYPES.length],
-            threeSettings: {
-              material: VALID_MATERIALS.includes(s.threeSettings?.material)
-                ? s.threeSettings.material
-                : VALID_MATERIALS[idx % VALID_MATERIALS.length],
-              cameraAngle: s.threeSettings?.cameraAngle || 'cinematic',
-              animationSpeed: s.threeSettings?.animationSpeed || 0.8,
-              wireframe: Boolean(s.threeSettings?.wireframe),
-              exploded: typeof s.threeSettings?.exploded === 'number' ? s.threeSettings.exploded : 0,
-            },
-            speakerNotes: s.speakerNotes || 'Deliver this slide with poise, emphasizing the strategic metrics and core principles.',
-            transition: VALID_TRANSITIONS.includes(s.transition) ? s.transition : 'glass-fade',
-            imageUrl: resolvedStock.url,
-            imageCaption: resolvedStock.caption,
-            imageKeyword: resolvedStock.alt,
-            visualMode: s.visualMode || (slideLayout === 'chart-metric' ? 'data-diagram' : 'stock-image'),
-          };
-        });
-
-        const designSystem = parsedDeck.designSystem || {
-          name: 'Executive Editorial Suite',
-          palette: {
-            primary: '#1e293b',
-            secondary: '#475569',
-            accent: '#d97706',
-            surface: '#ffffff',
-            text: '#0f172a',
-          },
-          photographyStyle: 'Natural ambient daylight, clean architectural lines, muted editorial tones, landscape 16:9',
-          typography: {
-            headingFont: 'Playfair Display, serif',
-            bodyFont: 'Inter, sans-serif',
-          },
-        };
-
-        console.log(`[API] Successfully generated deck with ${parsedDeck.slides.length} slides and design system using ${candidate.name}`);
-        return res.json({
-          title: parsedDeck.title || topic,
-          subtitle: parsedDeck.subtitle || 'Executive Strategy Presentation',
-          theme: parsedDeck.theme || tone,
-          designSystem,
-          slides: parsedDeck.slides,
-        });
-      }
-    } catch (err: any) {
-      console.warn(`[API] Error with candidate model ${candidate.name}:`, err?.message || err);
-      lastError = err;
-    }
+      slides,
+    });
+  } catch (err: any) {
+    console.error('[API] Deck generation failed:', err);
+    return res.status(500).json({
+      error: `Unable to generate presentation with Gemini. ${err?.message || 'Please check your connection and try again.'}`,
+    });
   }
+});
 
-  // If all Gemini candidate models failed, return clean error to frontend
-  console.error('[API] All Gemini models failed to generate presentation:', lastError);
-  return res.status(500).json({
-    error: `Unable to generate presentation with Gemini. ${lastError?.message || 'Please check your connection and try again.'}`,
-  });
+// API: Live stock photo search (used by the "Change Photo" picker)
+app.get('/api/images/search', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const count = Math.min(Math.max(Number(req.query.count) || 12, 1), 30);
+  if (!q) return res.status(400).json({ error: 'Search words are required.' });
+  try {
+    const results = await searchImages(q, count);
+    return res.json({ results });
+  } catch (err: any) {
+    console.warn('[API] Image search failed:', err?.message || err);
+    return res.status(500).json({ error: 'Image search failed. Please try again.' });
+  }
+});
+
+// API: Export a real .pptx file
+app.post('/api/export-pptx', async (req, res) => {
+  const { deck, themeId } = req.body || {};
+  if (!deck || !Array.isArray(deck.slides) || deck.slides.length === 0) {
+    return res.status(400).json({ error: 'A deck with slides is required.' });
+  }
+  try {
+    const theme = getTheme(themeId || deck.theme);
+    const slides = deck.slides;
+    const images: any[] = new Array(slides.length).fill(null);
+    let next = 0;
+    const worker = async () => {
+      while (next < slides.length) {
+        const i = next++;
+        const s = slides[i];
+        if (s.visualMode === '3d-model' || s.visualMode === 'data-diagram') continue;
+        const url = s.imageUrl || getStockImageForSlide(s.title || '', s.eyebrow || '', s.content || '', i, undefined, s.imageSearchQuery, s.visualSubject).url;
+        images[i] = await fetchSlideImage(url);
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+
+    const buffer = await buildPptx(deck, theme, images);
+    const safeName = String(deck.title || 'presentation').replace(/[^a-zA-Z0-9 _-]/g, '').trim().replace(/\s+/g, '_').slice(0, 60) || 'presentation';
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}.pptx"`);
+    return res.send(buffer);
+  } catch (err: any) {
+    console.error('[API] PPTX export failed:', err);
+    return res.status(500).json({ error: 'Could not build the PowerPoint file. Please try again.' });
+  }
 });
 
 // API: Enhance single slide with Gemini

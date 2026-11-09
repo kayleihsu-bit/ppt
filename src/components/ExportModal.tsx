@@ -144,53 +144,34 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, deck 
     }
   };
 
-  // 2. Export to Keynote / PowerPoint format
-  const exportToKeynotePowerPoint = () => {
+  // 2. Export a real PowerPoint (.pptx) file, built on the server with photos + speaker notes
+  const exportToKeynotePowerPoint = async () => {
     setIsExporting(true);
     setSuccessFormat(null);
 
     try {
-      // Create XML-compliant PPTX/Keynote schema manifest & presentation JSON bundle
-      const keynoteManifest = {
-        application: 'Apple Keynote / Microsoft PowerPoint Compatible',
-        formatVersion: '2.4',
-        title: deck.title,
-        subtitle: deck.subtitle,
-        theme: deck.theme,
-        slidesCount: deck.slides.length,
-        slides: deck.slides.map((s, idx) => ({
-          slideNumber: idx + 1,
-          layout: s.layout,
-          header: s.eyebrow,
-          headline: s.title,
-          subheadline: s.subtitle,
-          narrative: s.content,
-          pillars: s.bulletPoints,
-          kpis: s.metrics,
-          quote: s.quote,
-          threeSpatialModel: s.threeArchetype,
-          transitionPreset: s.transition,
-          presenterNotes: s.speakerNotes,
-        })),
-        meta: {
-          exportedAt: new Date().toISOString(),
-          generator: 'VividDeck 3D Studio',
-          crossPlatformCompatible: true,
-        },
-      };
-
-      const blob = new Blob([JSON.stringify(keynoteManifest, null, 2)], {
-        type: 'application/json',
+      const response = await fetch('/api/export-pptx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deck, themeId: deck.theme }),
       });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || `Export failed (${response.status})`);
+      }
+      const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${deck.title.replace(/[^a-zA-Z0-9_-]/g, '_')}_Keynote_Deck.json`;
+      a.download = `${(deck.title || 'presentation').replace(/[^a-zA-Z0-9 _-]/g, '').trim().replace(/\s+/g, '_') || 'presentation'}.pptx`;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
-      setSuccessFormat('Keynote/PowerPoint');
-    } catch (err) {
-      console.error('Keynote export error:', err);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      setSuccessFormat('PowerPoint (.pptx)');
+    } catch (err: any) {
+      console.error('PPTX export error:', err);
+      alert(err?.message || 'Could not export the PowerPoint file. Please try again.');
     } finally {
       setIsExporting(false);
     }
@@ -327,15 +308,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, deck 
               </div>
               <div>
                 <div className="text-sm font-semibold text-stone-900 group-hover:text-amber-800 transition-colors">
-                  Apple Keynote & PowerPoint Package
+                  PowerPoint File (.pptx)
                 </div>
                 <div className="text-xs text-stone-500">
-                  Compatible presentation bundle importable into Keynote and PowerPoint.
+                  Real editable PowerPoint with your theme, photos and speaker notes. Opens in PowerPoint, Keynote and Google Slides.
                 </div>
               </div>
             </div>
             <span className="text-xs font-sans text-stone-500 bg-stone-100 px-2.5 py-1 rounded-md border border-stone-200">
-              .KEY / .PPTX
+              .PPTX
             </span>
           </button>
 

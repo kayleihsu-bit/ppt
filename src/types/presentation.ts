@@ -74,6 +74,9 @@ export interface Slide {
   imageUrl?: string;
   imageKeyword?: string;
   imageCaption?: string;
+  imageCredit?: string;
+  imageSource?: string;
+  imageLink?: string;
   visualMode?: 'stock-image' | '3d-model' | 'data-diagram' | 'clean-graphic';
   visualSubject?: string;
   imageSearchQuery?: string;
@@ -107,6 +110,37 @@ export interface ThemeConfig {
   textColor: string;
   ambientLight: string;
   keyLight: string;
+  // ---- 100-theme library fields (optional so older saved decks still load) ----
+  family?: string;
+  familyName?: string;
+  paletteName?: string;
+  isDark?: boolean;
+  bg?: string;
+  bg2?: string;
+  surface?: string;
+  muted?: string;
+  onAccent?: string;
+  headingFont?: string;
+  bodyFont?: string;
+  radius?: string;
+  frameRadius?: string;
+  cardStyle?: 'glass' | 'solid' | 'outline' | 'flat' | 'shadow';
+  decor?: string;
+  titleCase?: 'none' | 'upper';
+  headingWeight?: number;
+  layoutSequence?: SlideLayout[];
+}
+
+export interface PromptRequirements {
+  slideCount: number;
+  slideCountSource: 'prompt' | 'selector' | 'default';
+  headings: string[];
+  slidePlan: string[];
+  topic: string;
+  audience?: string;
+  tone?: string;
+  mustInclude: string[];
+  checks: { label: string; passed: boolean }[];
 }
 
 export interface PresentationDeck {
@@ -115,6 +149,7 @@ export interface PresentationDeck {
   subtitle: string;
   theme: string;
   designSystem?: PresentationDesignSystem;
+  requirements?: PromptRequirements;
   slides: Slide[];
   createdAt: number;
   updatedAt: number;
