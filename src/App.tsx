@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { PresentationDeck, Slide, ThemeConfig, VersionSnapshot, Collaborator, SlideComment } from './types/presentation';
+import { PresentationDeck, Slide, ThemeConfig, VersionSnapshot, Collaborator, SlideComment, DeckStyle, DECK_STYLES } from './types/presentation';
 import { THEMES, INITIAL_DECK } from './data/initialDeck';
 import { PromptHero } from './components/PromptHero';
 import { SlideSidebar } from './components/SlideSidebar';
 import { SlideViewer } from './components/SlideViewer';
 import { PresentationMode } from './components/PresentationMode';
+import { StyledPresenter } from './components/StyledPresenter';
 import { AiDeckGeneratorModal } from './components/AiDeckGeneratorModal';
 import { ExportModal } from './components/ExportModal';
 import { VersionHistoryDrawer } from './components/VersionHistoryDrawer';
@@ -367,6 +368,20 @@ export default function App() {
             <span className="hidden sm:inline">AI Studio</span>
           </button>
 
+          {/* Deck style: Classic / Cinematic / Showcase */}
+          <select
+            value={deck.style || 'classic'}
+            onChange={(e) => setDeck((prev) => ({ ...prev, style: e.target.value as DeckStyle, updatedAt: Date.now() }))}
+            className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-xs font-medium text-stone-700 shadow-2xs cursor-pointer"
+            title="Slide style"
+          >
+            {DECK_STYLES.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+
           {/* Theme gallery (100 themes) */}
           <button
             onClick={() => setIsThemePickerOpen(true)}
@@ -460,6 +475,8 @@ export default function App() {
               onDeleteSlide={handleDeleteSlide}
               onMoveSlide={handleMoveSlide}
               theme={activeTheme}
+              deckStyle={deck.style}
+              deckTitle={deck.title}
             />
 
             {/* Central Slide Editor & 3D Stage */}
@@ -484,12 +501,16 @@ export default function App() {
 
       {/* Fullscreen Presentation Mode */}
       {isPresenting && (
-        <PresentationMode
-          deck={deck}
-          theme={activeTheme}
-          initialSlideIndex={activeSlideIndex}
-          onExit={() => setIsPresenting(false)}
-        />
+        deck.style && deck.style !== 'classic' ? (
+          <StyledPresenter deck={deck} theme={activeTheme} initialSlideIndex={activeSlideIndex} onExit={() => setIsPresenting(false)} />
+        ) : (
+          <PresentationMode
+            deck={deck}
+            theme={activeTheme}
+            initialSlideIndex={activeSlideIndex}
+            onExit={() => setIsPresenting(false)}
+          />
+        )
       )}
 
       {/* AI Deck Generator Modal */}

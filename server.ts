@@ -93,7 +93,8 @@ async function askGeminiJson(prompt: string, validate: (data: any) => boolean, t
 
 // API: Generate Deck with Gemini AI
 app.post('/api/generate-deck', async (req, res) => {
-  const { topic, tone, themeId, slideCount, audience = 'General audience', autoTheme } = req.body || {};
+  const { topic, tone, themeId, slideCount, audience = 'General audience', autoTheme, style: rawStyle } = req.body || {};
+  const style: 'classic' | 'cinematic' | 'showcase' = rawStyle === 'cinematic' || rawStyle === 'showcase' ? rawStyle : 'classic';
 
   if (!topic || typeof topic !== 'string' || !topic.trim()) {
     return res.status(400).json({ error: 'A prompt topic is required to generate a presentation.' });
@@ -111,11 +112,11 @@ app.post('/api/generate-deck', async (req, res) => {
     const requirements = await analyzePrompt(askGeminiJson, userPrompt, selector, audience);
     console.log(`[API] Plan: ${requirements.slideCount} slides (${requirements.slideCountSource}), headings: ${requirements.headings.length}, formats: ${requirements.formatRequests.map((f) => `${f.kind}@${f.slide ?? '?'}`).join(', ') || 'none'}`);
 
-    const blueprint = await planDeck(askGeminiJson, requirements, userPrompt, pickTheme);
+    const blueprint = await planDeck(askGeminiJson, requirements, userPrompt, pickTheme, style);
     const theme = getResolved(getTheme((pickTheme && blueprint.themeId) || themeId || tone));
     console.log(`[API] Blueprint: ${blueprint.slides.map((s) => s.kind).join(' > ')} | theme ${theme.id}`);
 
-    const raw = await writeSlides(askGeminiJson, requirements, blueprint, userPrompt, theme.name);
+    const raw = await writeSlides(askGeminiJson, requirements, blueprint, userPrompt, theme.name, style);
     const slides: any[] = normaliseSlides(raw, requirements, blueprint, theme.layoutSequence as string[]);
 
     // Live stock photos for every slide (unique per deck)
@@ -136,6 +137,7 @@ app.post('/api/generate-deck', async (req, res) => {
       title: requirements.deckTitle,
       subtitle: requirements.deckSubtitle || `${requirements.slideCount}-slide presentation`,
       theme: theme.id,
+      style,
       designSystem: {
         name: theme.name,
         palette: { primary: theme.textColor, secondary: theme.muted, accent: theme.accent, surface: theme.surface, text: theme.textColor },
@@ -192,7 +194,8 @@ app.post('/api/export-pptx', async (req, res) => {
       while (next < slides.length) {
         const i = next++;
         const s = slides[i];
-        if (s.visualMode === '3d-model' || s.visualMode === 'data-diagram') continue;
+        // Styled decks always use the photo; classic data slides draw a chart instead
+        if (s.visualMode === '3d-model' || (s.visualMode === 'data-diagram' && (!deck.style || deck.style === 'classic'))) continue;
         const url = s.imageUrl || getStockImageForSlide(s.title || '', s.eyebrow || '', s.content || '', i, undefined, s.imageSearchQuery, s.visualSubject).url;
         images[i] = await fetchSlideImage(url);
       }

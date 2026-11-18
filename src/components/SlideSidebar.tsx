@@ -1,5 +1,6 @@
 import React from 'react';
-import { Slide, SlideLayout, ThemeConfig } from '../types/presentation';
+import { Slide, SlideLayout, ThemeConfig, DeckStyle } from '../types/presentation';
+import { StyledSlide } from './StyledSlide';
 import { getResolved } from '../data/themes';
 import {
   Plus,
@@ -19,6 +20,8 @@ interface SlideSidebarProps {
   onDeleteSlide: (index: number) => void;
   onMoveSlide: (index: number, direction: 'up' | 'down') => void;
   theme?: ThemeConfig;
+  deckStyle?: DeckStyle;
+  deckTitle?: string;
 }
 
 const LAYOUT_NAMES: Record<string, string> = {
@@ -205,6 +208,8 @@ export const SlideSidebar: React.FC<SlideSidebarProps> = ({
   onDeleteSlide,
   onMoveSlide,
   theme,
+  deckStyle,
+  deckTitle,
 }) => {
   const t = theme ? getResolved(theme) : null;
   const colours = {
@@ -263,7 +268,13 @@ export const SlideSidebar: React.FC<SlideSidebarProps> = ({
               </div>
 
               {/* Thumbnail: a mini version of the slide's actual layout */}
-              <Thumb slide={slide} {...colours} />
+              {theme && deckStyle && deckStyle !== 'classic' ? (
+                <div className="rounded-xl overflow-hidden border border-stone-200/80 shadow-2xs pointer-events-none">
+                  <StyledSlide slide={slide} index={idx} total={slides.length} theme={theme} style={deckStyle} deckTitle={deckTitle} />
+                </div>
+              ) : (
+                <Thumb slide={slide} {...colours} />
+              )}
 
               {/* Hover Actions Bar */}
               <div

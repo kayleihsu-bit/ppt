@@ -3,6 +3,7 @@ import { Slide, SlideLayout, ThemeConfig, ThreeArchetype, PresentationDeck } fro
 import { ThreeCanvas } from './ThreeCanvas';
 import { ThemeDecor } from './ThemeDecor';
 import { MetricChart } from './MetricChart';
+import { StyledSlide } from './StyledSlide';
 import { themeCssVars, getResolved } from '../data/themes';
 import { searchImages, ImageResult } from '../utils/imageSearchClient';
 import { getStockImageForSlide, CURATED_STOCK_PHOTOS, ALL_STOCK_PHOTOS } from '../utils/stockImages';
@@ -362,6 +363,33 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
 
       {/* Main Slide Presentation Stage: 16:9 Aspect Ratio Frame */}
       <div className="flex-1 relative flex items-center justify-center p-3 sm:p-5 overflow-hidden">
+        {deck?.style && deck.style !== 'classic' ? (
+          <div className="w-full max-w-5xl space-y-2">
+            <div className="rounded-2xl overflow-hidden shadow-xl border border-stone-200/90">
+              <StyledSlide
+                slide={slide}
+                index={Math.max(0, deck.slides.findIndex((s) => s.id === slide.id))}
+                total={deck.slides.length}
+                theme={theme}
+                style={deck.style}
+                deckTitle={deck.title}
+                onUpdate={isReadOnly ? undefined : onUpdateSlide}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-stone-500 px-1">
+              <span>
+                {deck.style === 'cinematic' ? 'Cinematic' : 'Showcase'} style · click the big text to edit it · press Present to see the animations
+              </span>
+              <button
+                onClick={() => setIsEditingNotes(!isEditingNotes)}
+                className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-stone-200 text-stone-600 hover:text-stone-900"
+              >
+                <Edit3 className="w-3 h-3 text-amber-600" />
+                <span>{isEditingNotes ? 'Hide Notes' : 'Speaker Notes'}</span>
+              </button>
+            </div>
+          </div>
+        ) : (
         <div
           className="vd-slide relative w-full max-w-5xl aspect-[16/9] rounded-3xl border border-stone-200/90 shadow-xl overflow-hidden flex flex-col justify-between p-6 sm:p-8"
           data-card={resolvedTheme.cardStyle}
@@ -1005,6 +1033,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
             </button>
           </div>
         </div>
+        )}
       </div>
 
       {/* Speaker Notes Expandable Drawer */}

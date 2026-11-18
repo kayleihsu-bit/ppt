@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { PresentationDeck } from '../types/presentation';
+import { PresentationDeck, DeckStyle, DECK_STYLES } from '../types/presentation';
 import { Sparkles, Wand2, Compass, Heart, Coffee, ArrowRight, AlertCircle, RefreshCw, Palette, ListChecks } from 'lucide-react';
 import { ThreeCanvas } from './ThreeCanvas';
 import { ThemePicker, ThemePreview } from './ThemePicker';
@@ -10,6 +10,56 @@ interface PromptHeroProps {
   onDeckGenerated: (deck: PresentationDeck) => void;
   onExploreSample: () => void;
 }
+
+/** Tiny drawing of each style for the picker. */
+const StylePreview: React.FC<{ id: DeckStyle }> = ({ id }) => {
+  if (id === 'cinematic')
+    return (
+      <div className="relative aspect-[16/7] bg-gradient-to-br from-slate-800 via-slate-900 to-black overflow-hidden">
+        <div className="absolute inset-0 opacity-60" style={{ background: 'radial-gradient(ellipse at 70% 40%, #3b82f6 0%, transparent 55%)' }} />
+        <div className="absolute inset-x-0 top-[34%] text-center text-white font-bold tracking-wide" style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 18, lineHeight: 1 }}>
+          MOVE THE WORLD
+        </div>
+        <div className="absolute bottom-1.5 left-3 right-3 flex justify-between text-[7px] text-white/80 font-mono">
+          <span>12K+</span>
+          <span>45+</span>
+          <span>98%</span>
+        </div>
+      </div>
+    );
+  if (id === 'showcase')
+    return (
+      <div className="relative aspect-[16/7] bg-stone-100 overflow-hidden">
+        <div className="absolute right-0 top-0 bottom-0 w-[38%] bg-blue-700" />
+        <div className="absolute left-2.5 top-[28%] text-[10px] font-extrabold leading-[1.05] text-stone-900" style={{ fontFamily: "'Montserrat', sans-serif" }}>
+          Create your
+          <br />
+          <span className="text-blue-700">own</span> style
+        </div>
+        <div className="absolute left-[48%] top-[18%] w-[22%] h-[64%] rounded bg-stone-800 shadow-lg -rotate-3" />
+        <div className="absolute right-2 top-[35%] text-[8px] font-bold text-white text-right">
+          #2
+          <br />
+          $375
+        </div>
+      </div>
+    );
+  return (
+    <div className="relative aspect-[16/7] bg-[#fdfbf7] overflow-hidden p-2 flex gap-1.5">
+      <div className="flex-1 space-y-1">
+        <div className="h-1.5 w-3/4 rounded bg-stone-700" />
+        <div className="h-1 w-full rounded bg-stone-300" />
+        <div className="h-1 w-5/6 rounded bg-stone-300" />
+        <div className="grid grid-cols-3 gap-1 pt-1">
+          <div className="h-4 rounded bg-white border border-stone-200" />
+          <div className="h-4 rounded bg-white border border-stone-200" />
+          <div className="h-4 rounded bg-white border border-stone-200" />
+        </div>
+      </div>
+      <div className="w-[35%] rounded bg-amber-200" />
+    </div>
+  );
+};
 
 export const PromptHero: React.FC<PromptHeroProps> = ({
   onDeckGenerated,
@@ -32,6 +82,22 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
       return true;
     }
   });
+  const [deckStyle, setDeckStyle] = useState<DeckStyle>(() => {
+    try {
+      const saved = localStorage.getItem('vividdeck_style') as DeckStyle | null;
+      return saved && DECK_STYLES.some((s) => s.id === saved) ? saved : 'classic';
+    } catch {
+      return 'classic';
+    }
+  });
+  const chooseStyle = (id: DeckStyle) => {
+    setDeckStyle(id);
+    try {
+      localStorage.setItem('vividdeck_style', id);
+    } catch {
+      /* storage unavailable */
+    }
+  };
   const toggleAutoTheme = () => {
     setAutoTheme((on) => {
       try {
@@ -120,6 +186,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
           topic: finalTopic,
           themeId,
           autoTheme,
+          style: deckStyle,
           slideCount,
           audience: 'General audience',
         }),
@@ -140,6 +207,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
         title: data.title || finalTopic,
         subtitle: data.subtitle || 'Executive Presentation Deck',
         theme: data.theme || themeId,
+        style: data.style || deckStyle,
         designSystem: data.designSystem,
         requirements: data.requirements,
         slides: data.slides,
@@ -290,6 +358,30 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
               {detected.mustInclude.length > 0 && <div>• Must include: {detected.mustInclude.join('; ')}</div>}
             </div>
           )}
+
+          {/* Slide style */}
+          <div className="space-y-1.5">
+            <div className="text-[10px] uppercase tracking-wider text-stone-400 font-semibold">Style</div>
+            <div className="grid grid-cols-3 gap-2">
+              {DECK_STYLES.map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={() => chooseStyle(st.id)}
+                  className={`text-left rounded-2xl border overflow-hidden transition-all ${
+                    deckStyle === st.id ? 'border-amber-500 ring-2 ring-amber-200' : 'border-stone-200 hover:border-amber-300'
+                  }`}
+                >
+                  <StylePreview id={st.id} />
+                  <div className="px-2.5 py-1.5 bg-white">
+                    <div className="text-xs font-semibold text-stone-800">{st.label}</div>
+                    <div className="text-[10px] text-stone-500 leading-snug hidden sm:block">{st.desc}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
 
           {/* Theme + slide count */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">

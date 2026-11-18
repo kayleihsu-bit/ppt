@@ -26,6 +26,15 @@ export type SlideKind =
   | 'grid'
   | 'statement';
 
+/** Overall look of a deck. Classic = the original layouts; the others redraw every slide. */
+export type DeckStyle = 'classic' | 'cinematic' | 'showcase';
+
+export const DECK_STYLES: { id: DeckStyle; label: string; desc: string }[] = [
+  { id: 'classic', label: 'Classic', desc: 'Clean cards, charts and photos' },
+  { id: 'cinematic', label: 'Cinematic', desc: 'Full-screen photos, big type, movie-style motion' },
+  { id: 'showcase', label: 'Showcase', desc: 'Product-website look: bold headline, colour panel' },
+];
+
 export interface SlideColumn {
   heading: string;
   points: string[];
@@ -175,6 +184,7 @@ export interface PresentationDeck {
   title: string;
   subtitle: string;
   theme: string;
+  style?: DeckStyle;
   designSystem?: PresentationDesignSystem;
   requirements?: PromptRequirements;
   slides: Slide[];

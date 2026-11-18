@@ -13,7 +13,24 @@ import {
   type FormatRequest,
 } from '../src/utils/promptAnalysis.ts';
 import { THEME_LIST, THEME_MAP } from '../src/data/themes.ts';
-import type { SlideKind } from '../src/types/presentation.ts';
+import type { SlideKind, DeckStyle } from '../src/types/presentation.ts';
+
+/** Extra instructions per deck style, for both the planner and the writer. */
+export const STYLE_RULES: Record<DeckStyle, { plan: string; write: string }> = {
+  classic: { plan: '', write: '' },
+  cinematic: {
+    plan: `STYLE: CINEMATIC — like a movie trailer or Apple keynote. Every slide is a full-screen dramatic photo with very little text on top.
+- Prefer formats: hero, statement, story, metrics (big headline numbers like "12K+", "98%"), timeline. Use comparison/grid only if the user asked.
+- "imageSearchQuery" must describe a DRAMATIC, wide, atmospheric photo: aerial views, night lights, close-ups, moody lighting, landscapes (e.g. "cargo ship aerial ocean", "city lights night aerial", "coffee beans dark closeup").`,
+    write: `STYLE: CINEMATIC. Write like a movie trailer: titles 2-5 powerful words; content max 25 words; bullets max 3 with 2-4 word titles and one short line each; metric values short and punchy ("12K+", "45+", "98%", "$400B"). On "hero" slides give 2 bulletPoints (short labels like "Global Reach" with one line) and 3 headline metrics. No long sentences anywhere.`,
+  },
+  showcase: {
+    plan: `STYLE: SHOWCASE — like a premium product website (Apple, Nike, a design studio). Bold minimal headlines, one hero subject per slide, a colour panel with specs.
+- Prefer formats: hero, story, metrics (shown as spec lists: "Weight / 1.2 kg", "Price / $375"), grid, comparison.
+- "imageSearchQuery" must describe ONE clear subject on a plain, clean background, studio-lit (e.g. "black backpack studio grey background", "espresso cup white background", "electric car studio"). Avoid busy scenes.`,
+    write: `STYLE: SHOWCASE. Write like a premium product page: titles 3-6 words, bold and confident; wrap the ONE most important word of each title in *asterisks* so it is highlighted (e.g. "Create your *own* backpack"). On "hero" slides the title is 2-4 short words (e.g. "New Style Arnold"). "subtitle" = short product-style name or label (2-4 words). content max 30 words. bulletPoints titles 1-3 words (they look like buttons/labels). metrics are specs: label = what it is, value = short figure.`,
+  },
+};
 
 export type AskJson = (prompt: string, validate: (d: any) => boolean, temperature?: number) => Promise<any>;
 
@@ -178,12 +195,14 @@ export interface Blueprint {
 
 const VARIETY: SlideKind[] = ['story', 'pillars', 'metrics', 'comparison', 'timeline', 'grid', 'statement', 'story', 'quote'];
 
-function themeMenu(): string {
-  // Give the planner the real colours, not just names, so it can match the topic's mood
-  return THEME_LIST.map((t) => `${t.id} [${t.isDark ? 'dark' : 'light'} bg ${t.bg}, accent ${t.accent}, ${t.familyName}]`).join('; ');
+function themeMenu(style: DeckStyle = 'classic'): string {
+  // Give the planner the real colours, not just names, so it can match the topic's mood.
+  // Cinematic needs dark themes; Showcase needs light ones with a strong accent colour.
+  const list = style === 'cinematic' ? THEME_LIST.filter((t) => t.isDark) : style === 'showcase' ? THEME_LIST.filter((t) => !t.isDark) : THEME_LIST;
+  return list.map((t) => `${t.id} [${t.isDark ? 'dark' : 'light'} bg ${t.bg}, accent ${t.accent}, ${t.familyName}]`).join('; ');
 }
 
-export async function planDeck(ask: AskJson, req: DeckRequirements, userPrompt: string, pickTheme: boolean): Promise<Blueprint> {
+export async function planDeck(ask: AskJson, req: DeckRequirements, userPrompt: string, pickTheme: boolean, style: DeckStyle = 'classic'): Promise<Blueprint> {
   const n = req.plan.length;
   const fixed = req.plan
     .map((t, i) => {
@@ -215,6 +234,8 @@ ${SLIDE_KINDS.map((k) => `  - "${k}": ${KIND_LABELS[k]}`).join('\n')}
 FIXED BY THE USER:
 ${fixed}
 ${unplaced}
+${STYLE_RULES[style].plan ? `${STYLE_RULES[style].plan}
+` : ''}
 PLANNING RULES:
 1. Exactly ${n} slides. Keep every fixed title and fixed format.
 2. Choose the format that fits the CONTENT: two options/sides -> comparison; order/history/steps -> timeline; numbers -> metrics; 4+ parallel items -> grid; a single powerful idea -> statement.
@@ -223,7 +244,7 @@ PLANNING RULES:
 5. "title" for free slides: a specific, punchy headline that states the point (e.g. "Drip Brews 4x More Cups per Hour"), not a label like "Overview" or "Key Points".
 6. Slide 1 opens the story with a hook; the last slide lands it (a takeaway, call to action or big statement).
 7. "imageSearchQuery": 2-5 plain words for a stock photo that shows THIS slide's subject (e.g. "barista pouring espresso shot").
-${pickTheme ? `8. "themeId": pick the ONE theme whose colours and mood best match the topic${req.colourHint ? ` and the user's look ("${req.colourHint}")` : ''} (think about the subject's REAL colours: coffee -> warm browns/cream, ocean -> blues, forest/nature -> greens, tech -> dark neon, luxury -> black & gold, kids -> playful, history/school -> academic; never pink for a topic that isn't pink). Themes: ${themeMenu()}\n` : ''}
+${pickTheme ? `8. "themeId": pick the ONE theme whose colours and mood best match the topic${req.colourHint ? ` and the user's look ("${req.colourHint}")` : ''} (think about the subject's REAL colours: coffee -> warm browns/cream, ocean -> blues, forest/nature -> greens, tech -> dark neon, luxury -> black & gold, kids -> playful, history/school -> academic; never pink for a topic that isn't pink). Themes: ${themeMenu(style)}\n` : ''}
 Respond ONLY with JSON:
 { ${pickTheme ? '"themeId": "...", ' : ''}"slides": [ { "title": "...", "kind": "...", "angle": "...", "imageSearchQuery": "..." } ] }`,
       (d) => d && Array.isArray(d.slides) && d.slides.length > 0,
@@ -295,7 +316,7 @@ const BANNED = [
   'ever-evolving', 'cutting-edge', 'seamless', 'robust', 'paradigm', 'revolutionize', 'key point', 'in conclusion', 'tapestry', 'elevate',
 ];
 
-function chunkPrompt(req: DeckRequirements, bp: Blueprint, userPrompt: string, start: number, end: number, themeName: string): string {
+function chunkPrompt(req: DeckRequirements, bp: Blueprint, userPrompt: string, start: number, end: number, themeName: string, style: DeckStyle): string {
   const outline = bp.slides
     .map((s, i) => `  ${i + 1}. [${s.kind}] ${s.title ? `"${s.title}"` : '(title: you choose)'}${s.angle ? ` — ${s.angle}` : ''}`)
     .join('\n');
@@ -319,7 +340,9 @@ ${outline}
 WRITE ONLY THESE ${end - start} SLIDE(S):
 ${wanted.join('\n')}
 
-WRITING RULES:
+${STYLE_RULES[style].write ? `${STYLE_RULES[style].write}
+
+` : ''}WRITING RULES:
 1. Return exactly ${end - start} slide(s), in order. Required titles must be copied exactly, character for character.
 2. Every slide needs at least one concrete detail: a real name, number, date, place or example. No vague filler.
 3. Write like a great speaker, not a brochure: short, active, specific. Bullet titles 2-6 words; bullet "desc" one sentence (max 22 words).
@@ -364,7 +387,7 @@ function fallbackSlide(title: string | null, n: number, topic: string, kind: Sli
   };
 }
 
-export async function writeSlides(ask: AskJson, req: DeckRequirements, bp: Blueprint, userPrompt: string, themeName: string): Promise<any[]> {
+export async function writeSlides(ask: AskJson, req: DeckRequirements, bp: Blueprint, userPrompt: string, themeName: string, style: DeckStyle = 'classic'): Promise<any[]> {
   const CHUNK = 4;
   const ranges: [number, number][] = [];
   for (let i = 0; i < req.plan.length; i += CHUNK) ranges.push([i, Math.min(i + CHUNK, req.plan.length)]);
@@ -375,7 +398,7 @@ export async function writeSlides(ask: AskJson, req: DeckRequirements, bp: Bluep
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const data = await ask(
-            chunkPrompt(req, bp, userPrompt, start, end, themeName),
+            chunkPrompt(req, bp, userPrompt, start, end, themeName, style),
             (d) => d && Array.isArray(d.slides) && d.slides.length > 0,
             0.85
           );

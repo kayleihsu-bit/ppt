@@ -195,15 +195,19 @@ class SlideBuilder {
     y: number,
     w: number,
     h: number,
-    o: { fill?: string; fillAlpha?: number; line?: string; lineW?: number; lineAlpha?: number; geom?: string; radius?: number } = {}
+    o: { fill?: string; fillAlpha?: number; line?: string; lineW?: number; lineAlpha?: number; geom?: string; radius?: number; name?: string; grad?: { from: string; fromAlpha: number; to: string; toAlpha: number; angle: number } } = {}
   ) {
     const id = this.id++;
     const geom = o.geom || (o.radius ? 'roundRect' : 'rect');
     const adj = geom === 'roundRect' ? `<a:avLst><a:gd name="adj" fmla="val ${Math.round((o.radius || 0.1) * 100000)}"/></a:avLst>` : '<a:avLst/>';
-    const fill = o.fill ? `<a:solidFill>${color(o.fill, o.fillAlpha)}</a:solidFill>` : '<a:noFill/>';
+    const fill = o.grad
+      ? `<a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0">${color(o.grad.from, o.grad.fromAlpha)}</a:gs><a:gs pos="100000">${color(o.grad.to, o.grad.toAlpha)}</a:gs></a:gsLst><a:lin ang="${Math.round(o.grad.angle * 60000)}" scaled="0"/></a:gradFill>`
+      : o.fill
+        ? `<a:solidFill>${color(o.fill, o.fillAlpha)}</a:solidFill>`
+        : '<a:noFill/>';
     const line = o.line ? `<a:ln w="${Math.round((o.lineW || 1) * 12700)}"><a:solidFill>${color(o.line, o.lineAlpha)}</a:solidFill></a:ln>` : '<a:ln><a:noFill/></a:ln>';
     this.shapes.push(
-      `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Shape ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="${geom}">${adj}</a:prstGeom>${fill}${line}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>`
+      `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(o.name || `Shape ${id}`)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="${geom}">${adj}</a:prstGeom>${fill}${line}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>`
     );
   }
 
@@ -217,7 +221,7 @@ class SlideBuilder {
     );
   }
 
-  image(img: SlideImage, x: number, y: number, w: number, h: number, rounded = false) {
+  image(img: SlideImage, x: number, y: number, w: number, h: number, rounded = false, shapeName?: string) {
     const id = this.id++;
     const n = this.media.length + 1;
     const name = `slide${this.slideNo}_img${n}.${img.ext === 'jpeg' ? 'jpg' : 'png'}`;
@@ -240,15 +244,22 @@ class SlideBuilder {
     }
     const geom = rounded ? `<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 6000"/></a:avLst></a:prstGeom>` : `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`;
     this.shapes.push(
-      `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="Picture ${id}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rId}"/><a:srcRect l="${l}" t="${t}" r="${r}" b="${b}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm>${geom}</p:spPr></p:pic>`
+      `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${esc(shapeName || `Picture ${id}`)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rId}"/><a:srcRect l="${l}" t="${t}" r="${r}" b="${b}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm>${geom}</p:spPr></p:pic>`
     );
   }
 
-  xml(bg: string): string {
+  xml(bg: string, transition = ''): string {
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:bg><p:bgPr>${bg}<a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>${this.shapes.join('')}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:bg><p:bgPr>${bg}<a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>${this.shapes.join('')}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${transition}</p:sld>`;
   }
 }
+
+/**
+ * PowerPoint "Morph" transition. Objects with the same "!!name" on two slides
+ * (the photo, the title, the colour panel) glide between their positions.
+ * Older PowerPoint versions and other apps fall back to a fade.
+ */
+const MORPH_TRANSITION = `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159"><p:transition spd="slow" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" p14:dur="1600"><p159:morph option="byObject"/></p:transition></mc:Choice><mc:Fallback><p:transition spd="slow"><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
 
 // ---------------------------------------------------------------- slide layouts
 type T = ReturnType<typeof getResolved>;
@@ -504,8 +515,259 @@ function layoutStatement(sb: SlideBuilder, t: T, s: Slide) {
   sb.text(1.0, 6.35, SW - 2.0, 0.4, [{ text: clip(s.title, 80), size: 10, color: t.muted, font: bf, caps: true }]);
 }
 
-function buildSlide(no: number, s: Slide, t: T, img: SlideImage | null) {
+// ---------------------------------------------------------------- Cinematic / Showcase styles
+const stars = (s: string) => (s || '').replace(/\*/g, '');
+const SERIF_RE = /playfair|serif|lora|merriweather|dm serif/i;
+
+function lightenForDark(hex: string): string {
+  if (luminance(hex) > 0.3) return hex;
+  const n = parseInt(hex.replace('#', ''), 16);
+  const mix = (c: number) => Math.round(c + (255 - c) * 0.55);
+  const r = mix((n >> 16) & 255), g = mix((n >> 8) & 255), b = mix(n & 255);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
+
+function layoutCinematic(sb: SlideBuilder, t: T, s: Slide, img: SlideImage | null, idx: number) {
+  const accent = lightenForDark(t.accent);
+  const serif = SERIF_RE.test(t.headingFont || '');
+  const hf = serif ? fontName(t.headingFont) : 'Bebas Neue';
+  const bf = fontName(t.bodyFont);
+  const caps = !serif;
+  // The photo is a little bigger than the slide and shifts each slide: Morph turns this into a slow camera move
+  const zoom = 1.12;
+  const ox = idx % 2 ? -(SW * (zoom - 1)) : 0;
+  if (img) sb.image(img, ox, -(SH * (zoom - 1)) / 2, SW * zoom, SH * zoom, false, '!!Photo');
+  else sb.rect(0, 0, SW, SH, { fill: '#0b0b0d', name: '!!Photo' });
+  sb.rect(0, 0, SW, SH, { fill: '#000000', fillAlpha: 0.3 });
+  sb.rect(0, SH * 0.55, SW, SH * 0.45, { grad: { from: '#000000', fromAlpha: 0, to: '#000000', toAlpha: 0.65, angle: 90 } });
+  const center = ['hero-full', 'big-statement', 'showcase-fullscreen', 'quote-spotlight'].includes(s.layout);
+  const white = '#FFFFFF';
+  const soft = '#D6D3D1';
+
+  if (center) {
+    const text = s.layout === 'quote-spotlight' ? `“${s.quote?.text || s.content}”` : s.layout === 'big-statement' ? stars(s.content || s.title) : stars(s.title);
+    sb.text(0.8, 0.7, SW - 1.6, 0.4, [{ text: clip(s.eyebrow || '', 50), size: 11, color: accent, font: bf, bold: true, caps: true, align: 'ctr' }]);
+    const sideText = (s.bulletPoints || []).length > 0 && s.layout !== 'quote-spotlight' && s.layout !== 'big-statement';
+    sb.text(sideText ? 3.3 : 1.0, 1.6, sideText ? SW - 6.6 : SW - 2.0, 2.8, [{ text: clip(text, 120), size: text.length > 40 ? 36 : sideText ? 50 : 60, color: white, font: s.layout === 'quote-spotlight' ? 'Playfair Display' : hf, bold: serif, italic: s.layout === 'quote-spotlight', caps: caps && s.layout !== 'quote-spotlight', align: 'ctr' }], { anchor: 'ctr', name: '!!Title' });
+    const sub = s.layout === 'quote-spotlight' ? `${s.quote?.author || ''}${s.quote?.role ? ` · ${s.quote.role}` : ''}` : s.layout === 'big-statement' ? s.subtitle : s.subtitle || s.content;
+    sb.text(2.2, 4.45, SW - 4.4, 0.9, [{ text: clip(sub || '', 160), size: 16, color: soft, font: bf, align: 'ctr' }]);
+    (sideText ? s.bulletPoints || [] : []).slice(0, 2).forEach((b, i) => {
+      sb.text(i ? SW - 3.0 : 0.6, 2.7, 2.4, 1.4, [
+        { text: clip(b.title, 30), size: 11, color: accent, font: bf, bold: true, caps: true, align: i ? 'r' : 'l', spaceAfter: 3 },
+        { text: clip(b.desc || '', 90), size: 10, color: soft, font: bf, align: i ? 'r' : 'l' },
+      ]);
+    });
+    const ms = (s.metrics || []).slice(0, 3);
+    ms.forEach((m, i) => {
+      const w = (SW - 1.6) / Math.max(ms.length, 1);
+      sb.rect(0.8 + i * w, 5.75, w - 0.4, 0.015, { fill: white, fillAlpha: 0.4 });
+      sb.text(0.8 + i * w, 5.82, w - 0.4, 1.2, [
+        { text: clip(m.value, 12), size: 30, color: white, font: hf, bold: serif, spaceAfter: 0 },
+        { text: clip(m.label, 40), size: 9, color: soft, font: bf, caps: true },
+      ]);
+    });
+    return;
+  }
+
+  // Text on one side of the photo; the side alternates slide to slide
+  const left = idx % 2 === 0 || ['chart-metric', 'metric-trio', 'timeline-milestone', 'grid-cards', 'three-pillars', 'supporting-aside', 'comparison'].includes(s.layout);
+  const x = left ? 0.7 : SW - 6.6;
+  // Soft shading behind the text that fades out across the photo (no hard edge)
+  sb.rect(left ? 0 : SW - 8.5, 0, 8.5, SH, { grad: { from: '#000000', fromAlpha: 0.7, to: '#000000', toAlpha: 0, angle: left ? 0 : 180 } });
+  sb.text(x, 0.7, 5.9, 0.35, [{ text: clip(s.eyebrow || '', 50), size: 11, color: accent, font: bf, bold: true, caps: true }]);
+  sb.text(x, 1.1, 8.5 < SW ? 5.9 : 5.9, 1.6, [{ text: clip(stars(s.title), 80), size: stars(s.title).length > 30 ? 34 : 44, color: white, font: hf, bold: serif, caps }], { anchor: 'b', name: '!!Title' });
+  sb.rect(x, 2.85, 0.9, 0.04, { fill: accent, name: '!!Accent' });
+
+  if (s.layout === 'chart-metric' || s.layout === 'metric-trio') {
+    sb.text(x, 3.05, 6.5, 1.0, [{ text: clip(s.content || '', 200), size: 15, color: soft, font: bf }]);
+    const ms = (s.metrics || []).slice(0, 3);
+    ms.forEach((m, i) => {
+      const w = (SW - 1.4) / Math.max(ms.length, 1);
+      sb.rect(0.7 + i * w, 5.3, w - 0.4, 0.015, { fill: white, fillAlpha: 0.4 });
+      sb.text(0.7 + i * w, 5.38, w - 0.4, 1.6, [
+        { text: clip(m.value, 12), size: 48, color: white, font: hf, bold: serif, spaceAfter: 0 },
+        { text: clip(m.label, 40), size: 10, color: soft, font: bf, caps: true },
+      ]);
+    });
+  } else if (s.layout === 'comparison' && (s.columns || []).length >= 2) {
+    (s.columns || []).slice(0, 2).forEach((c, i) => {
+      const cx = 0.7 + i * 6.1;
+      sb.rect(cx, 3.2, 5.7, 3.6, { fill: i ? accent : '#000000', fillAlpha: i ? 0.18 : 0.45, line: i ? accent : '#FFFFFF', lineAlpha: 0.4, radius: 0.04 });
+      sb.text(cx + 0.3, 3.35, 5.1, 3.3, [
+        { text: clip(c.heading, 40), size: 24, color: i ? accent : white, font: hf, bold: serif, caps, spaceAfter: 8 },
+        ...c.points.slice(0, 5).map((p) => ({ text: clip(p, 100), size: 13, color: soft, font: bf, spaceAfter: 6 })),
+      ]);
+    });
+  } else if (['timeline-milestone', 'grid-cards', 'three-pillars', 'supporting-aside'].includes(s.layout)) {
+    const items = (s.bulletPoints || []).slice(0, 6);
+    const timeline = s.layout === 'timeline-milestone';
+    const perRow = items.length > 4 ? 3 : Math.max(items.length, 1);
+    const rows = Math.ceil(items.length / perRow);
+    const w = (SW - 1.4 - 0.3 * (perRow - 1)) / perRow;
+    const top = timeline ? 4.1 : 3.3;
+    const h = (SH - top - 0.5 - 0.25 * (rows - 1)) / rows;
+    if (timeline) sb.rect(0.7, top - 0.3, SW - 1.4, 0.015, { fill: white, fillAlpha: 0.5 });
+    items.forEach((b, i) => {
+      const bx = 0.7 + (i % perRow) * (w + 0.3);
+      const by = top + Math.floor(i / perRow) * (h + 0.25);
+      if (timeline) sb.rect(bx, top - 0.39, 0.18, 0.18, { fill: accent, geom: 'ellipse' });
+      else sb.rect(bx, by, w, h, { fill: '#000000', fillAlpha: 0.45, line: '#FFFFFF', lineAlpha: 0.15, radius: 0.04 });
+      sb.text(bx + (timeline ? 0 : 0.2), by + 0.1, w - (timeline ? 0.1 : 0.4), h - 0.2, [
+        { text: clip(b.tag || String(i + 1).padStart(2, '0'), 20), size: timeline ? 22 : 10, color: accent, font: timeline ? hf : bf, bold: true, caps: true, spaceAfter: 4 },
+        { text: clip(b.title, 50), size: 14, color: white, font: bf, bold: true, spaceAfter: 3 },
+        { text: clip(b.desc || '', rows > 1 ? 90 : 140), size: 11, color: soft, font: bf },
+      ]);
+    });
+  } else {
+    sb.text(x, 3.05, 5.9, 1.7, [{ text: clip(s.content || '', 260), size: 15, color: soft, font: bf }]);
+    sb.text(
+      x,
+      4.85,
+      5.9,
+      2.2,
+      (s.bulletPoints || []).slice(0, 3).map((b) => ({
+        text: '',
+        size: 12,
+        color: soft,
+        font: bf,
+        spaceAfter: 6,
+        runs: [{ text: clip(b.title, 40), bold: true, color: white }, { text: b.desc ? ` — ${clip(b.desc, 90)}` : '' }],
+      }))
+    );
+  }
+}
+
+function layoutShowcase(sb: SlideBuilder, t: T, s: Slide, img: SlideImage | null, idx: number, total: number) {
+  const accent = t.accent;
+  const onAccent = t.onAccent || '#FFFFFF';
+  const ink = t.isDark ? '#111111' : t.textColor;
+  const muted = t.isDark ? '#666666' : t.muted;
+  const light = t.isDark ? '#F4F4F2' : t.bg;
+  const hf = 'Montserrat';
+  const bf = fontName(t.bodyFont);
+  sb.rect(0, 0, SW, SH, { fill: light });
+  const title = stars(s.title);
+
+  if (['hero-full', 'big-statement', 'showcase-fullscreen'].includes(s.layout)) {
+    if (img) sb.image(img, 0, 0, SW, SH, false, '!!Photo');
+    sb.rect(0, 0, SW, SH, { fill: '#000000', fillAlpha: 0.25, name: '!!Panel' });
+    const words = title.toUpperCase().split(/\s+/).filter(Boolean);
+    if (words.length >= 2 && words.length <= 4) {
+      // "NEW   STYLE   →   ARNOLD"
+      const slot = (SW - 1.2) / (words.length + 1);
+      words.forEach((w, i) => {
+        const pos = i === words.length - 1 ? i + 1 : i;
+        // Shrink long words so the spaced letters fit on one line
+        const longest = Math.max(...words.map((x) => x.length));
+        const size = Math.min(26, Math.floor((slot * 72) / (0.68 * (2 * longest - 1))));
+        sb.text(0.6 + pos * slot, 3.35, slot, 0.8, [{ text: w.split('').join(' '), size, color: '#FFFFFF', font: hf, bold: true, align: 'ctr' }], { anchor: 'ctr', name: i === 0 ? '!!Title' : undefined });
+      });
+      sb.text(0.6 + (words.length - 1) * slot, 3.35, slot, 0.8, [{ text: '→', size: 30, color: '#FFFFFF', font: bf, align: 'ctr' }], { anchor: 'ctr' });
+    } else {
+      sb.text(1, 2.6, SW - 2, 2, [{ text: clip(title, 80), size: 40, color: '#FFFFFF', font: hf, bold: true, caps: true, align: 'ctr' }], { anchor: 'ctr', name: '!!Title' });
+    }
+    const sub = s.layout === 'big-statement' ? s.content || s.subtitle : s.subtitle || s.content;
+    sb.text(2.5, 5.7, SW - 5, 0.8, [{ text: clip(sub || '', 140), size: 14, color: '#FFFFFF', font: bf, align: 'ctr' }]);
+    sb.text(0.6, 0.45, 6, 0.4, [{ text: clip(s.eyebrow || `#${idx + 1}`, 40), size: 10, color: '#FFFFFF', font: hf, bold: true, caps: true }]);
+    sb.text(SW - 2.6, SH - 0.65, 2.0, 0.35, [{ text: `#${idx + 1} / ${total}`, size: 10, color: '#FFFFFF', font: hf, bold: true, align: 'r' }]);
+    return;
+  }
+
+  // Colour panel on the right; its width changes per slide so Morph makes it slide
+  const panelW = SW * ([38, 34, 42, 36][idx % 4] / 100);
+  const comparison = s.layout === 'comparison' && (s.columns || []).length >= 2;
+  const pw = comparison ? SW / 2 : s.layout === 'quote-spotlight' ? SW : panelW;
+  sb.rect(SW - pw, 0, pw, SH, { fill: accent, name: '!!Panel' });
+
+  if (s.layout === 'quote-spotlight') {
+    sb.text(0.9, 1.5, 7.6, 4.5, [
+      { text: clip(`“${s.quote?.text || s.content}”`, 200), size: 30, color: onAccent, font: hf, bold: true, spaceAfter: 14 },
+      { text: clip(`${s.quote?.author || ''}${s.quote?.role ? ` · ${s.quote.role}` : ''}`, 80), size: 11, color: onAccent, font: hf, bold: true, caps: true },
+    ], { anchor: 'ctr', name: '!!Title' });
+    if (img) sb.image(img, 9.0, 1.3, 3.6, 4.9, true, '!!Photo');
+    return;
+  }
+
+  if (comparison) {
+    sb.text(0.6, 0.45, SW - 1.2, 0.8, [{ text: clip(title, 70), size: 28, color: ink, font: hf, bold: true, align: 'ctr' }], { name: '!!Title' });
+    (s.columns || []).slice(0, 2).forEach((c, i) => {
+      const cx = i ? SW - 4.6 : 0.6;
+      const col = i ? onAccent : ink;
+      sb.text(cx, 1.9, 4.0, 4.8, [
+        { text: `#${i + 1}`, size: 11, color: i ? onAccent : accent, font: hf, bold: true, align: i ? 'r' : 'l', spaceAfter: 2 },
+        { text: clip(c.heading, 30), size: 24, color: col, font: hf, bold: true, align: i ? 'r' : 'l', spaceAfter: 10 },
+        ...c.points.slice(0, 5).map((p) => ({ text: clip(p, 90), size: 13, color: i ? onAccent : muted, font: bf, align: (i ? 'r' : 'l') as 'r' | 'l', spaceAfter: 6 })),
+      ]);
+    });
+    if (img) sb.image(img, SW / 2 - 1.75, 2.0, 3.5, 3.9, true, '!!Photo');
+    if (s.content) sb.text(2.5, 6.4, SW - 5, 0.6, [{ text: clip(s.content, 140), size: 13, color: ink, font: bf, bold: true, align: 'ctr' }]);
+    return;
+  }
+
+  sb.text(0.6, 0.4, 4, 0.4, [{ text: clip(stars(s.eyebrow || '').split('/').pop()?.trim() || '', 30), size: 10, color: muted, font: hf, bold: true, caps: true }]);
+  sb.text(0.6, SH - 0.55, 1.5, 0.35, [{ text: `#${idx + 1}`, size: 10, color: muted, font: hf, bold: true }]);
+
+  const cards = ['grid-cards', 'three-pillars', 'supporting-aside', 'timeline-milestone'].includes(s.layout);
+  const textW = SW - panelW - 1.2;
+  // Headline with the *starred* word in the accent colour
+  const parts = (s.title || '').split(/(\*[^*]+\*)/g).filter(Boolean);
+  sb.text(0.6, cards ? 1.0 : 1.6, textW - (cards ? 0 : 1.6), cards ? 1.6 : 2.6, [
+    {
+      text: '',
+      size: stars(s.title).length > 30 ? 30 : 40,
+      color: ink,
+      font: hf,
+      bold: true,
+      runs: parts.map((p) => (p.startsWith('*') && p.endsWith('*') ? { text: p.slice(1, -1), color: accent } : { text: p })),
+    },
+  ], { anchor: cards ? 't' : 'b', name: '!!Title' });
+
+  if (cards) {
+    if (img) sb.image(img, SW - panelW + 0.5, 0.6, panelW - 1.0, 2.6, true, '!!Photo');
+    const items = (s.bulletPoints || []).slice(0, 6);
+    const perRow = items.length > 4 ? 3 : Math.max(items.length, 1);
+    const rows = Math.ceil(items.length / perRow);
+    const top = 3.5;
+    const w = (SW - 1.2 - 0.25 * (perRow - 1)) / perRow;
+    const h = (SH - top - 0.6 - 0.2 * (rows - 1)) / rows;
+    items.forEach((b, i) => {
+      const bx = 0.6 + (i % perRow) * (w + 0.25);
+      const by = top + Math.floor(i / perRow) * (h + 0.2);
+      sb.rect(bx, by, w, h, { fill: '#FFFFFF' });
+      sb.text(bx + 0.2, by + 0.12, w - 0.4, h - 0.24, [
+        { text: clip(b.tag || `#${i + 1}`, 20), size: 10, color: accent, font: hf, bold: true, caps: true, spaceAfter: 3 },
+        { text: clip(b.title, 50), size: 15, color: ink, font: hf, bold: true, spaceAfter: 3 },
+        { text: clip(b.desc || '', rows > 1 ? 90 : 140), size: 11, color: muted, font: bf },
+      ]);
+    });
+    return;
+  }
+
+  sb.text(0.6, 4.35, textW - 1.8, 1.2, [{ text: clip(s.content || '', 200), size: 13, color: muted, font: bf }]);
+  const b0 = s.bulletPoints?.[0];
+  if (b0) {
+    sb.rect(0.6, 5.65, 2.4, 0.55, { fill: accent });
+    sb.text(0.6, 5.65, 2.4, 0.55, [{ text: clip(b0.title, 22), size: 10, color: onAccent, font: hf, bold: true, caps: true, align: 'ctr' }], { anchor: 'ctr' });
+  }
+  if (img) sb.image(img, SW - panelW - 2.1, 1.3, 3.5, 4.6, true, '!!Photo');
+  const specs = (s.metrics || []).length ? s.metrics : (s.bulletPoints || []).slice(0, 3).map((b) => ({ label: b.tag || b.title, value: b.tag ? b.title : '' }));
+  sb.text(SW - panelW + 1.6, 1.6, panelW - 2.1, 5, [
+    { text: `#${idx + 1}`, size: 22, color: onAccent, font: hf, bold: true, align: 'r', spaceAfter: 2 },
+    { text: clip(s.subtitle || '', 40), size: 18, color: onAccent, font: hf, bold: true, align: 'r', spaceAfter: 12 },
+    ...specs.slice(0, 3).flatMap((m) => [
+      { text: clip(m.label, 40), size: 10, color: onAccent, font: bf, align: 'r' as const, spaceAfter: 0 },
+      { text: clip(m.value || '', 20), size: 18, color: onAccent, font: hf, bold: true, align: 'r' as const, spaceAfter: 8 },
+    ]),
+  ]);
+}
+
+function buildSlide(no: number, s: Slide, t: T, img: SlideImage | null, style: string = 'classic', total = 1) {
   const sb = new SlideBuilder(no);
+  if (style === 'cinematic' || style === 'showcase') {
+    if (style === 'cinematic') layoutCinematic(sb, t, s, img, no - 1);
+    else layoutShowcase(sb, t, s, img, no - 1, total);
+    return sb;
+  }
   const fullBleed = (s.layout === 'hero-full' || s.layout === 'showcase-fullscreen') && img && s.visualMode !== '3d-model';
   if (!fullBleed) decor(sb, t);
   switch (s.layout) {
@@ -591,8 +853,11 @@ export async function buildPptx(deck: PresentationDeck, theme: ThemeConfig, imag
 
   slides.forEach((s, i) => {
     const no = i + 1;
-    const sb = buildSlide(no, s, t, s.visualMode === '3d-model' ? null : images[i] || null);
-    files.push({ name: `ppt/slides/slide${no}.xml`, data: sb.xml(bgXml) });
+    const style = deck.style || 'classic';
+    const sb = buildSlide(no, s, t, s.visualMode === '3d-model' ? null : images[i] || null, style, slides.length);
+    // Styled decks get Morph between slides (not on the first slide)
+    const transition = style !== 'classic' && no > 1 ? MORPH_TRANSITION : '';
+    files.push({ name: `ppt/slides/slide${no}.xml`, data: sb.xml(style === 'cinematic' ? '<a:solidFill><a:srgbClr val="000000"/></a:solidFill>' : bgXml, transition) });
     files.push({
       name: `ppt/slides/_rels/slide${no}.xml.rels`,
       data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
