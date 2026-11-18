@@ -92,6 +92,9 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
     { id: 'big-statement', label: 'Statement', icon: '❗' },
   ];
 
+  // Title boxes grow with the title (1-3 lines) so long titles are never cut off
+  const titleRows = (text: string, perLine: number) => Math.min(3, Math.max(1, Math.ceil((text || '').length / perLine)));
+
   // Tailwind needs literal class names, so map item counts to grid classes
   const COLS: Record<number, string> = { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-4', 5: 'md:grid-cols-5', 6: 'md:grid-cols-6' };
   const GRID_COLS: Record<number, string> = { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-2', 5: 'md:grid-cols-3', 6: 'md:grid-cols-3' };
@@ -394,13 +397,13 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
               <div className="absolute inset-0 bg-gradient-to-r from-stone-950/85 via-stone-950/60 to-transparent" />
 
               {/* High-contrast solid readable card overlay (Zero text overlap - Rule 8) */}
-              <div className="vd-keep relative z-10 max-w-xl p-6 sm:p-8 ml-6 rounded-2xl bg-stone-950/80 backdrop-blur-md border border-stone-700 shadow-2xl space-y-4">
+              <div className="vd-keep relative z-10 max-w-xl max-h-[94%] overflow-hidden p-5 sm:p-6 ml-6 rounded-2xl bg-stone-950/80 backdrop-blur-md border border-stone-700 shadow-2xl space-y-3">
                 <textarea
                   disabled={isReadOnly}
-                  rows={2}
+                  rows={titleRows(slide.title, 32)}
                   value={slide.title}
                   onChange={(e) => onUpdateSlide({ title: e.target.value })}
-                  className="font-serif text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-white bg-transparent resize-none border-b border-transparent hover:border-stone-500 focus:border-amber-400 focus:outline-none leading-tight w-full"
+                  className="font-serif text-2xl lg:text-3xl font-bold tracking-tight text-white bg-transparent resize-none border-b border-transparent hover:border-stone-500 focus:border-amber-400 focus:outline-none leading-tight w-full"
                   placeholder="Hero Opening Headline"
                 />
                 <input
@@ -411,7 +414,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                   className="text-xs sm:text-sm text-stone-300 font-sans bg-transparent border-b border-transparent hover:border-stone-500 focus:border-amber-400 focus:outline-none w-full"
                   placeholder="Executive thesis or subtitle..."
                 />
-                <p className="text-xs text-stone-300 leading-relaxed font-sans">
+                <p className="text-xs text-stone-300 leading-relaxed font-sans line-clamp-3">
                   {slide.content}
                 </p>
 
@@ -437,7 +440,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
               <div className="md:col-span-7 flex flex-col justify-center space-y-3.5 pr-2">
                 <textarea
                   disabled={isReadOnly}
-                  rows={2}
+                  rows={titleRows(slide.title, 32)}
                   value={slide.title}
                   onChange={(e) => onUpdateSlide({ title: e.target.value })}
                   className="font-serif text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-stone-900 bg-transparent resize-none border-b border-transparent hover:border-stone-300 focus:border-amber-400 focus:outline-none leading-tight"
@@ -531,7 +534,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                 <div>
                   <textarea
                     disabled={isReadOnly}
-                    rows={2}
+                    rows={titleRows(slide.title, 32)}
                     value={slide.title}
                     onChange={(e) => onUpdateSlide({ title: e.target.value })}
                     className="font-serif text-2xl sm:text-3xl font-bold text-stone-900 bg-transparent resize-none border-b border-transparent hover:border-stone-300 focus:border-amber-400 focus:outline-none w-full leading-tight"
@@ -607,7 +610,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                 <div className="md:col-span-8">
                   <textarea
                     disabled={isReadOnly}
-                    rows={1}
+                    rows={titleRows(slide.title, 32)}
                     value={slide.title}
                     onChange={(e) => onUpdateSlide({ title: e.target.value })}
                     className="font-serif text-2xl sm:text-3xl font-bold text-stone-900 bg-transparent resize-none border-b border-transparent hover:border-stone-300 focus:border-amber-400 focus:outline-none w-full"
@@ -679,7 +682,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                 <div className="max-w-xl">
                   <textarea
                     disabled={isReadOnly}
-                    rows={1}
+                    rows={titleRows(slide.title, 32)}
                     value={slide.title}
                     onChange={(e) => onUpdateSlide({ title: e.target.value })}
                     className="font-serif text-2xl sm:text-3xl font-bold text-stone-900 bg-transparent resize-none border-b border-transparent hover:border-stone-300 focus:border-amber-400 focus:outline-none w-full"
@@ -693,12 +696,14 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                   />
                 </div>
 
-                <div className="w-56 h-20 shrink-0">
-                  {renderVisualStage('h-20')}
-                </div>
+                {slide.bulletPoints.length <= 4 && (
+                  <div className="w-56 h-20 shrink-0">
+                    {renderVisualStage('h-20')}
+                  </div>
+                )}
               </div>
 
-              <div className={`grid grid-cols-1 ${COLS[Math.min(6, Math.max(1, slide.bulletPoints.length))]} gap-3`}>
+              <div className={`grid grid-cols-1 ${slide.bulletPoints.length > 4 ? 'md:grid-cols-3' : COLS[Math.max(1, slide.bulletPoints.length)]} gap-3`}>
                 {slide.bulletPoints.map((b, idx) => (
                   <div
                     key={idx}
@@ -807,7 +812,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
               <div>
                 <textarea
                   disabled={isReadOnly}
-                  rows={1}
+                  rows={titleRows(slide.title, 32)}
                   value={slide.title}
                   onChange={(e) => onUpdateSlide({ title: e.target.value })}
                   className="font-serif text-2xl sm:text-3xl font-bold text-stone-900 bg-transparent resize-none border-b border-transparent hover:border-stone-300 focus:border-amber-400 focus:outline-none w-full"
@@ -871,7 +876,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
               <div>
                 <textarea
                   disabled={isReadOnly}
-                  rows={1}
+                  rows={titleRows(slide.title, 32)}
                   value={slide.title}
                   onChange={(e) => onUpdateSlide({ title: e.target.value })}
                   className="font-serif text-2xl sm:text-3xl font-bold text-stone-900 bg-transparent resize-none border-b border-transparent hover:border-stone-300 focus:border-amber-400 focus:outline-none w-full"
@@ -957,7 +962,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
               <div className="absolute top-4 left-4 max-w-sm bg-white/95 p-4 rounded-2xl border border-stone-200 shadow-md pointer-events-auto z-20">
                 <textarea
                   disabled={isReadOnly}
-                  rows={1}
+                  rows={titleRows(slide.title, 32)}
                   value={slide.title}
                   onChange={(e) => onUpdateSlide({ title: e.target.value })}
                   className="font-serif text-xl font-bold text-stone-900 bg-transparent resize-none focus:outline-none w-full"

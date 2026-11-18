@@ -459,6 +459,7 @@ export default function App() {
               onDuplicateSlide={handleDuplicateSlide}
               onDeleteSlide={handleDeleteSlide}
               onMoveSlide={handleMoveSlide}
+              theme={activeTheme}
             />
 
             {/* Central Slide Editor & 3D Stage */}

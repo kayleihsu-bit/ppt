@@ -82,7 +82,8 @@
 .vd-slide [class*='rounded-xl']:not(.vd-keep, .vd-keep *),
 .vd-slide [class*='rounded-2xl']:not(.vd-keep, .vd-keep *),
 .vd-slide [class*='rounded-3xl']:not(.vd-keep, .vd-keep *) { border-radius: var(--vd-radius); }
-.vd-slide input, .vd-slide textarea { color: inherit; }
+/* Inherit the theme colour, except inside .vd-keep (white text on dark photo overlays) */
+.vd-slide input:not(.vd-keep *), .vd-slide textarea:not(.vd-keep *) { color: inherit; }
 .vd-slide select { background-color: var(--vd-surface); color: var(--vd-text); }
 
 /* Card style per layout family */

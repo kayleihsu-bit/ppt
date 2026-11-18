@@ -1,5 +1,6 @@
 import React from 'react';
-import { Slide, SlideLayout } from '../types/presentation';
+import { Slide, SlideLayout, ThemeConfig } from '../types/presentation';
+import { getResolved } from '../data/themes';
 import {
   Plus,
   Trash2,
@@ -17,7 +18,183 @@ interface SlideSidebarProps {
   onDuplicateSlide: (index: number) => void;
   onDeleteSlide: (index: number) => void;
   onMoveSlide: (index: number, direction: 'up' | 'down') => void;
+  theme?: ThemeConfig;
 }
+
+const LAYOUT_NAMES: Record<string, string> = {
+  'hero-full': 'Cover',
+  'hero-split': 'Story',
+  'editorial-split': 'Story',
+  'showcase-fullscreen': 'Showcase',
+  'supporting-aside': 'Key points',
+  'three-pillars': '3 key points',
+  'chart-metric': 'Stats',
+  'metric-trio': 'Stats',
+  'timeline-milestone': 'Timeline',
+  'quote-spotlight': 'Quote',
+  comparison: 'Comparison',
+  'grid-cards': 'Grid',
+  'big-statement': 'Statement',
+};
+
+/** A tiny drawing of the slide's real layout, so each thumbnail looks like its slide. */
+const Thumb: React.FC<{ slide: Slide; accent: string; text: string; muted: string; bg: string; surface: string }> = ({ slide, accent, text, muted, bg, surface }) => {
+  const card = { background: surface, border: `1px solid ${muted}33` };
+  const bar = (w: string, c = muted, h = 2) => <div style={{ width: w, height: h, background: c, opacity: 0.55, borderRadius: 2 }} />;
+  const title = (
+    <div className="font-serif text-[9px] font-bold leading-tight line-clamp-2" style={{ color: text }}>
+      {slide.title}
+    </div>
+  );
+  const photo = (cls: string) =>
+    slide.imageUrl ? (
+      <img src={slide.imageUrl} alt="" className={`object-cover rounded-[3px] ${cls}`} />
+    ) : (
+      <div className={`rounded-[3px] ${cls}`} style={{ background: `${accent}33` }} />
+    );
+  const items = (n: number) => Array.from({ length: Math.max(1, n) });
+
+  let body: React.ReactNode;
+  switch (slide.layout) {
+    case 'hero-full':
+    case 'showcase-fullscreen':
+      body = (
+        <div className="relative w-full h-full rounded-[3px] overflow-hidden">
+          {photo('absolute inset-0 w-full h-full')}
+          <div className="absolute inset-0 bg-gradient-to-r from-black/75 to-transparent" />
+          <div className="relative p-1.5 max-w-[70%] font-serif text-[9px] font-bold leading-tight text-white line-clamp-3">{slide.title}</div>
+        </div>
+      );
+      break;
+    case 'big-statement':
+      body = (
+        <div className="flex flex-col justify-center h-full px-1 gap-1">
+          {bar('22%', accent, 3)}
+          <div className="font-serif text-[10px] font-bold leading-tight line-clamp-3" style={{ color: text }}>
+            {slide.content || slide.title}
+          </div>
+        </div>
+      );
+      break;
+    case 'comparison':
+      body = (
+        <div className="flex flex-col h-full gap-1">
+          {title}
+          <div className="grid grid-cols-2 gap-1 flex-1">
+            {(slide.columns && slide.columns.length ? slide.columns.slice(0, 2) : [{ heading: 'A', points: [] }, { heading: 'B', points: [] }]).map((c, i) => (
+              <div key={i} className="rounded-[3px] p-1 space-y-0.5" style={i ? { background: `${accent}22`, border: `1px solid ${accent}66` } : card}>
+                <div className="text-[7px] font-bold truncate" style={{ color: i ? accent : text }}>{c.heading}</div>
+                {items(Math.min(3, c.points.length || 2)).map((_, k) => <div key={k}>{bar('85%')}</div>)}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+      break;
+    case 'grid-cards': {
+      const n = Math.min(6, slide.bulletPoints.length || 4);
+      body = (
+        <div className="flex flex-col h-full gap-1">
+          {title}
+          <div className={`grid gap-[3px] flex-1 ${n === 4 || n <= 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+            {items(n).map((_, i) => (
+              <div key={i} className="rounded-[2px] p-[3px] overflow-hidden" style={i % 3 === 0 ? { background: `${accent}22`, border: `1px solid ${accent}66` } : card}>
+                <div className="text-[6px] font-bold uppercase truncate" style={{ color: accent }}>{slide.bulletPoints[i]?.tag || ''}</div>
+                {bar('70%')}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+      break;
+    }
+    case 'timeline-milestone': {
+      const n = Math.min(6, slide.bulletPoints.length || 4);
+      body = (
+        <div className="flex flex-col h-full gap-1">
+          {title}
+          <div className="relative flex-1 flex items-start pt-1.5">
+            <div className="absolute left-0 right-0 top-[9px]" style={{ height: 1.5, background: accent, opacity: 0.6 }} />
+            <div className="relative w-full flex justify-between">
+              {items(n).map((_, i) => (
+                <div key={i} className="flex flex-col items-center gap-0.5 min-w-0" style={{ width: `${90 / n}%` }}>
+                  <div className="w-1.5 h-1.5 rounded-full" style={{ background: accent }} />
+                  <div className="text-[6px] font-mono truncate max-w-full" style={{ color: muted }}>{slide.bulletPoints[i]?.tag || i + 1}</div>
+                  {bar('90%')}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+      break;
+    }
+    case 'chart-metric':
+    case 'metric-trio': {
+      const vals = slide.metrics.slice(0, 3);
+      body = (
+        <div className="flex flex-col h-full gap-1">
+          {title}
+          <div className="flex-1 flex items-end gap-1 px-1">
+            {items(vals.length || 3).map((_, i) => (
+              <div key={i} className="flex-1 flex flex-col items-center justify-end h-full">
+                <div className="text-[6px] font-bold truncate max-w-full" style={{ color: accent }}>{vals[i]?.value}</div>
+                <div className="w-full rounded-t-[2px]" style={{ height: `${40 + i * 20}%`, background: accent, opacity: 0.5 + i * 0.2 }} />
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+      break;
+    }
+    case 'three-pillars':
+    case 'supporting-aside':
+      body = (
+        <div className="flex flex-col h-full gap-1">
+          {title}
+          <div className="grid grid-cols-3 gap-1 flex-1">
+            {items(3).map((_, i) => (
+              <div key={i} className="rounded-[3px] p-1 space-y-0.5" style={card}>
+                <div className="text-[6px] font-bold" style={{ color: accent }}>0{i + 1}</div>
+                {bar('80%', text)}
+                {bar('60%')}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+      break;
+    case 'quote-spotlight':
+      body = (
+        <div className="flex h-full gap-1">
+          <div className="flex-1 rounded-[3px] p-1" style={card}>
+            <div className="font-serif text-[14px] leading-none" style={{ color: accent }}>“</div>
+            <div className="font-serif italic text-[7px] leading-tight line-clamp-3" style={{ color: text }}>{slide.quote?.text || slide.title}</div>
+          </div>
+          {photo('w-1/3 h-full')}
+        </div>
+      );
+      break;
+    default:
+      body = (
+        <div className="flex h-full gap-1.5">
+          <div className="flex-1 flex flex-col gap-1 min-w-0">
+            {title}
+            {bar('90%')}
+            {bar('75%')}
+            {bar('60%')}
+          </div>
+          {photo('w-[38%] h-full')}
+        </div>
+      );
+  }
+
+  return (
+    <div className="w-full aspect-[16/9] rounded-xl p-1.5 overflow-hidden relative shadow-2xs" style={{ background: bg, border: `1px solid ${muted}40` }}>
+      {body}
+    </div>
+  );
+};
 
 export const SlideSidebar: React.FC<SlideSidebarProps> = ({
   slides,
@@ -27,7 +204,16 @@ export const SlideSidebar: React.FC<SlideSidebarProps> = ({
   onDuplicateSlide,
   onDeleteSlide,
   onMoveSlide,
+  theme,
 }) => {
+  const t = theme ? getResolved(theme) : null;
+  const colours = {
+    accent: t?.accent || '#d97706',
+    text: t?.textColor || '#292524',
+    muted: t?.muted || '#78716c',
+    bg: t?.bg || '#fdfbf7',
+    surface: t?.surface || '#ffffff',
+  };
   return (
     <aside className="w-56 md:w-64 bg-[#fbf9f5] border-r border-stone-200/80 flex flex-col h-full shrink-0 select-none">
       {/* Sidebar Header */}
@@ -69,40 +255,15 @@ export const SlideSidebar: React.FC<SlideSidebarProps> = ({
                     isActive ? 'text-amber-800' : 'text-stone-400 group-hover:text-stone-600'
                   }`}
                 >
-                  0{idx + 1}
+                  {String(idx + 1).padStart(2, '0')}
                 </span>
                 <span className="text-stone-400 capitalize text-[10px] truncate max-w-[100px]">
-                  {slide.layout.replace('-', ' ')}
+                  {LAYOUT_NAMES[slide.layout] || slide.layout.replace(/-/g, ' ')}
                 </span>
               </div>
 
-              {/* Thumbnail Mini Preview Card */}
-              <div className="w-full aspect-[16/9] rounded-xl bg-[#fdfbf7] border border-stone-200/80 p-2 flex flex-col justify-between overflow-hidden relative shadow-2xs group-hover:border-amber-300">
-                {slide.imageUrl && (
-                  <div className="absolute right-0 top-0 bottom-0 w-1/3 overflow-hidden opacity-90 border-l border-stone-200/60">
-                    <img
-                      src={slide.imageUrl}
-                      alt=""
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
-                    />
-                    <div className="absolute inset-0 bg-stone-900/10" />
-                  </div>
-                )}
-
-                <div className={`space-y-0.5 relative z-10 ${slide.imageUrl ? 'max-w-[65%]' : 'w-full'}`}>
-                  <div className="text-[9px] font-serif italic text-amber-700 truncate">
-                    {slide.eyebrow || '01 / SECTION'}
-                  </div>
-                  <div className="font-serif text-[11px] font-bold text-stone-900 line-clamp-1 leading-tight">
-                    {slide.title}
-                  </div>
-                </div>
-
-                <div className={`flex items-center justify-between text-[9px] text-stone-500 font-sans relative z-10 ${slide.imageUrl ? 'max-w-[65%]' : 'w-full'}`}>
-                  <span className="truncate">{slide.visualMode === '3d-model' ? '3D Spatial' : 'Stock Visual'}</span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0 ml-1" />
-                </div>
-              </div>
+              {/* Thumbnail: a mini version of the slide's actual layout */}
+              <Thumb slide={slide} {...colours} />
 
               {/* Hover Actions Bar */}
               <div

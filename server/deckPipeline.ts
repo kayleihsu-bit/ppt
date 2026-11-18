@@ -179,7 +179,8 @@ export interface Blueprint {
 const VARIETY: SlideKind[] = ['story', 'pillars', 'metrics', 'comparison', 'timeline', 'grid', 'statement', 'story', 'quote'];
 
 function themeMenu(): string {
-  return THEME_LIST.map((t) => `${t.id} (${t.paletteName}, ${t.familyName}, ${t.isDark ? 'dark' : 'light'})`).join('; ');
+  // Give the planner the real colours, not just names, so it can match the topic's mood
+  return THEME_LIST.map((t) => `${t.id} [${t.isDark ? 'dark' : 'light'} bg ${t.bg}, accent ${t.accent}, ${t.familyName}]`).join('; ');
 }
 
 export async function planDeck(ask: AskJson, req: DeckRequirements, userPrompt: string, pickTheme: boolean): Promise<Blueprint> {
@@ -222,7 +223,7 @@ PLANNING RULES:
 5. "title" for free slides: a specific, punchy headline that states the point (e.g. "Drip Brews 4x More Cups per Hour"), not a label like "Overview" or "Key Points".
 6. Slide 1 opens the story with a hook; the last slide lands it (a takeaway, call to action or big statement).
 7. "imageSearchQuery": 2-5 plain words for a stock photo that shows THIS slide's subject (e.g. "barista pouring espresso shot").
-${pickTheme ? `8. "themeId": pick the ONE theme whose colours and mood best match the topic${req.colourHint ? ` and the user's look ("${req.colourHint}")` : ''} (ocean -> blues, forest/nature -> greens, tech -> dark neon, luxury -> black & gold, kids -> playful, history/school -> academic). Themes: ${themeMenu()}\n` : ''}
+${pickTheme ? `8. "themeId": pick the ONE theme whose colours and mood best match the topic${req.colourHint ? ` and the user's look ("${req.colourHint}")` : ''} (think about the subject's REAL colours: coffee -> warm browns/cream, ocean -> blues, forest/nature -> greens, tech -> dark neon, luxury -> black & gold, kids -> playful, history/school -> academic; never pink for a topic that isn't pink). Themes: ${themeMenu()}\n` : ''}
 Respond ONLY with JSON:
 { ${pickTheme ? '"themeId": "...", ' : ''}"slides": [ { "title": "...", "kind": "...", "angle": "...", "imageSearchQuery": "..." } ] }`,
       (d) => d && Array.isArray(d.slides) && d.slides.length > 0,
