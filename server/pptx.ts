@@ -398,7 +398,7 @@ function layoutCards(sb: SlideBuilder, t: T, s: Slide, img: SlideImage | null, t
     sb.image(img, 9.35, 0.6, 3.35, 2.25, parseFloat(t.radius) > 0);
     credit(sb, t, s, 9.35, 2.88, 3.35);
   }
-  const items = (s.bulletPoints || []).slice(0, timeline ? 4 : 3);
+  const items = (s.bulletPoints || []).slice(0, timeline ? 6 : 3);
   if (!items.length) return;
   const gap = 0.3;
   const top = timeline ? 3.75 : 3.35;
@@ -409,9 +409,9 @@ function layoutCards(sb: SlideBuilder, t: T, s: Slide, img: SlideImage | null, t
     if (timeline) sb.rect(x + 0.1, 3.27, 0.34, 0.34, { fill: t.accent, geom: 'ellipse' });
     cardBox(sb, t, x, top, w, SH - top - 0.55);
     sb.text(x + 0.2, top + 0.15, w - 0.4, SH - top - 0.85, [
-      { text: timeline ? `PHASE ${String(i + 1).padStart(2, '0')}` : String(i + 1).padStart(2, '0'), size: timeline ? 10 : 20, color: t.accent, font: timeline ? bf : hf, bold: true, spaceAfter: 6 },
-      { text: clip(b.title, 60), size: 16, color: t.textColor, font: hf, bold: true, spaceAfter: 6 },
-      { text: clip(b.desc || '', timeline ? 150 : 210), size: 12, color: t.muted, font: bf },
+      { text: timeline ? clip(b.tag || `Step ${i + 1}`, 24) : String(i + 1).padStart(2, '0'), size: timeline ? 10 : 20, color: t.accent, font: timeline ? bf : hf, bold: true, caps: timeline, spaceAfter: 6 },
+      { text: clip(b.title, 60), size: items.length > 4 ? 14 : 16, color: t.textColor, font: hf, bold: true, spaceAfter: 6 },
+      { text: clip(b.desc || '', items.length > 4 ? 110 : timeline ? 150 : 210), size: items.length > 4 ? 11 : 12, color: t.muted, font: bf },
     ]);
   });
 }
@@ -431,6 +431,77 @@ function layoutQuote(sb: SlideBuilder, t: T, s: Slide, img: SlideImage | null) {
     sb.image(img, 8.75, 0.75, 3.95, 5.6, parseFloat(t.radius) > 0);
     credit(sb, t, s, 8.75, 6.4, 3.95);
   }
+}
+
+function layoutComparison(sb: SlideBuilder, t: T, s: Slide) {
+  const hf = fontName(t.headingFont);
+  const bf = fontName(t.bodyFont);
+  header(sb, t, s, 0.7, 0.4, 11.9, 30);
+  const cols = (s.columns || []).filter((c) => c.heading).slice(0, 2);
+  if (cols.length < 2) return layoutCards(sb, t, s, null, false);
+  const top = 2.75;
+  const bottom = s.content ? 6.3 : 6.9;
+  const gap = 0.6;
+  const w = (SW - 1.4 - gap) / 2;
+  cols.forEach((c, i) => {
+    const x = 0.7 + i * (w + gap);
+    if (i === 1) sb.rect(x, top, w, bottom - top, { fill: t.accent, fillAlpha: 0.1, radius: parseFloat(t.radius) > 0 ? 0.06 : 0 });
+    else cardBox(sb, t, x, top, w, bottom - top);
+    sb.text(x + 0.3, top + 0.2, w - 0.6, 0.6, [{ text: clip(c.heading, 40), size: 20, color: i === 1 ? t.accent : t.textColor, font: hf, bold: true }]);
+    sb.rect(x + 0.3, top + 0.85, w - 0.6, 0.02, { fill: t.muted, fillAlpha: 0.4 });
+    sb.text(
+      x + 0.3,
+      top + 1.0,
+      w - 0.6,
+      bottom - top - 1.15,
+      c.points.slice(0, 5).map((p) => ({
+        text: '',
+        size: 14,
+        color: t.textColor,
+        font: bf,
+        spaceAfter: 8,
+        runs: [{ text: '●  ', color: i === 1 ? t.accent : t.muted, size: 9 }, { text: clip(p, 110) }],
+      }))
+    );
+  });
+  // "VS" badge between the columns
+  sb.rect(SW / 2 - 0.32, (top + bottom) / 2 - 0.32, 0.64, 0.64, { fill: t.accent, geom: 'ellipse' });
+  sb.text(SW / 2 - 0.4, (top + bottom) / 2 - 0.2, 0.8, 0.4, [{ text: 'VS', size: 12, color: t.onAccent, font: bf, bold: true, align: 'ctr' }], { anchor: 'ctr' });
+  if (s.content) sb.text(0.7, 6.4, SW - 1.4, 0.6, [{ text: clip(s.content, 160), size: 14, color: t.textColor, font: bf, bold: true, align: 'ctr' }]);
+}
+
+function layoutGrid(sb: SlideBuilder, t: T, s: Slide) {
+  const hf = fontName(t.headingFont);
+  const bf = fontName(t.bodyFont);
+  header(sb, t, s, 0.7, 0.4, 11.9, 30);
+  const items = (s.bulletPoints || []).slice(0, 6);
+  if (!items.length) return;
+  const perRow = items.length === 4 ? 2 : Math.min(3, items.length);
+  const rows = Math.ceil(items.length / perRow);
+  const top = 2.7;
+  const gap = 0.3;
+  const w = (SW - 1.4 - gap * (perRow - 1)) / perRow;
+  const h = (SH - top - 0.5 - gap * (rows - 1)) / rows;
+  items.forEach((b, i) => {
+    const x = 0.7 + (i % perRow) * (w + gap);
+    const y = top + Math.floor(i / perRow) * (h + gap);
+    if (i % 3 === 0) sb.rect(x, y, w, h, { fill: t.accent, fillAlpha: 0.1, radius: parseFloat(t.radius) > 0 ? 0.06 : 0 });
+    else cardBox(sb, t, x, y, w, h);
+    sb.text(x + 0.25, y + 0.15, w - 0.5, h - 0.3, [
+      { text: clip(b.tag || String(i + 1).padStart(2, '0'), 24), size: 10, color: t.accent, font: bf, bold: true, caps: true, spaceAfter: 4 },
+      { text: clip(b.title, 60), size: 16, color: t.textColor, font: hf, bold: true, spaceAfter: 4 },
+      { text: clip(b.desc || '', rows > 1 ? 120 : 200), size: 12, color: t.muted, font: bf },
+    ]);
+  });
+}
+
+function layoutStatement(sb: SlideBuilder, t: T, s: Slide) {
+  const hf = fontName(t.headingFont);
+  const bf = fontName(t.bodyFont);
+  sb.rect(1.0, 1.6, 1.2, 0.1, { fill: t.accent });
+  sb.text(1.0, 1.9, SW - 2.0, 3.3, [{ text: clip(s.content || s.title, 150), size: 48, color: t.textColor, font: hf, bold: true, caps: t.titleCase === 'upper' }], { anchor: 'ctr' });
+  if (s.subtitle) sb.text(1.0, 5.35, SW - 2.0, 0.7, [{ text: clip(s.subtitle, 140), size: 18, color: t.muted, font: bf }]);
+  sb.text(1.0, 6.35, SW - 2.0, 0.4, [{ text: clip(s.title, 80), size: 10, color: t.muted, font: bf, caps: true }]);
 }
 
 function buildSlide(no: number, s: Slide, t: T, img: SlideImage | null) {
@@ -455,6 +526,15 @@ function buildSlide(no: number, s: Slide, t: T, img: SlideImage | null) {
       break;
     case 'quote-spotlight':
       layoutQuote(sb, t, s, img);
+      break;
+    case 'comparison':
+      layoutComparison(sb, t, s);
+      break;
+    case 'grid-cards':
+      layoutGrid(sb, t, s);
+      break;
+    case 'big-statement':
+      layoutStatement(sb, t, s);
       break;
     default:
       layoutSplit(sb, t, s, img);

@@ -9,7 +9,27 @@ export type SlideLayout =
   | 'three-pillars'
   | 'quote-spotlight'
   | 'timeline-milestone'
-  | 'showcase-fullscreen';
+  | 'showcase-fullscreen'
+  | 'comparison'
+  | 'grid-cards'
+  | 'big-statement';
+
+/** What a slide is FOR. The AI picks one (or the user asks for one) and the layout follows from it. */
+export type SlideKind =
+  | 'hero'
+  | 'story'
+  | 'pillars'
+  | 'metrics'
+  | 'timeline'
+  | 'quote'
+  | 'comparison'
+  | 'grid'
+  | 'statement';
+
+export interface SlideColumn {
+  heading: string;
+  points: string[];
+}
 
 export type ThreeArchetype =
   | 'sculpted-ribbon'
@@ -41,6 +61,8 @@ export interface SlideBullet {
   title: string;
   desc: string;
   icon?: string;
+  /** Small label above the item, e.g. "Strength", "1998", "Step 2". */
+  tag?: string;
 }
 
 export interface SlideQuote {
@@ -81,6 +103,11 @@ export interface Slide {
   visualSubject?: string;
   imageSearchQuery?: string;
   visualLayoutType?: 'hero-full' | 'editorial-split' | 'supporting-aside' | 'chart-metric' | 'graphic-card';
+  kind?: SlideKind;
+  /** Two columns for comparison slides (A vs B, pros vs cons, before vs after). */
+  columns?: SlideColumn[];
+  /** Label for the chart on data slides. */
+  chartTitle?: string;
 }
 
 export interface PresentationDesignSystem {

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { PresentationDeck, ThemeConfig } from '../types/presentation';
 import { ThreeCanvas } from './ThreeCanvas';
 import { ThemeDecor } from './ThemeDecor';
+import { MetricChart } from './MetricChart';
 import { themeCssVars, getResolved } from '../data/themes';
 import { getStockImageForSlide } from '../utils/stockImages';
 import {
@@ -127,47 +128,12 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
   };
 
   // Render SVG Data Chart for Data Mode
-  const renderDataChart = () => (
-    <div className="vd-keep w-full h-full p-6 flex flex-col justify-between bg-stone-900/95 text-stone-100 rounded-3xl border border-stone-800">
-      <div className="flex items-center justify-between pb-3 border-b border-stone-800 text-sm">
-        <span className="font-semibold text-amber-400">Executive Data Synthesis</span>
-        <span className="text-xs font-mono text-stone-400">Live Metric Trajectory</span>
-      </div>
-      <div className="py-4 flex-1 flex flex-col justify-center">
-        <svg viewBox="0 0 360 140" className="w-full h-36">
-          <defs>
-            <linearGradient id="presBarGlow" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.9" />
-              <stop offset="100%" stopColor="#d97706" stopOpacity="0.2" />
-            </linearGradient>
-            <linearGradient id="presLineGrad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#10b981" />
-              <stop offset="100%" stopColor="#38bdf8" />
-            </linearGradient>
-          </defs>
-          <line x1="20" y1="15" x2="340" y2="15" stroke="#334155" strokeDasharray="3 3" strokeWidth="0.8" />
-          <line x1="20" y1="60" x2="340" y2="60" stroke="#334155" strokeDasharray="3 3" strokeWidth="0.8" />
-          <line x1="20" y1="105" x2="340" y2="105" stroke="#334155" strokeWidth="1" />
-          <rect x="45" y="45" width="34" height="60" rx="4" fill="url(#presBarGlow)" />
-          <rect x="125" y="28" width="34" height="77" rx="4" fill="url(#presBarGlow)" />
-          <rect x="205" y="16" width="34" height="89" rx="4" fill="url(#presBarGlow)" />
-          <rect x="285" y="8" width="34" height="97" rx="4" fill="#fbbf24" />
-          <path d="M 62 55 Q 142 30, 222 20 T 302 12" fill="none" stroke="url(#presLineGrad)" strokeWidth="3" strokeLinecap="round" />
-          <circle cx="302" cy="12" r="5" fill="#38bdf8" />
-        </svg>
-        <div className="flex justify-between text-[11px] font-mono text-stone-400 px-6 mt-2">
-          <span>Q1 Initial</span>
-          <span>Q2 Scaling</span>
-          <span>Q3 Expansion</span>
-          <span className="text-amber-400 font-bold">Q4 Projected Target</span>
-        </div>
-      </div>
-      <div className="pt-3 border-t border-stone-800 flex items-center justify-between text-xs text-stone-400">
-        <span>Model: Deterministic Forecast</span>
-        <span className="text-emerald-400 font-mono font-semibold">+34.2% Net Advantage</span>
-      </div>
-    </div>
-  );
+  // Tailwind needs literal class names, so map item counts to grid classes
+  const COLS: Record<number, string> = { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-4', 5: 'md:grid-cols-5', 6: 'md:grid-cols-6' };
+  const GRID_COLS: Record<number, string> = { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-2', 5: 'md:grid-cols-3', 6: 'md:grid-cols-3' };
+  const columns = currentSlide.columns && currentSlide.columns.length ? currentSlide.columns : [];
+
+  const renderDataChart = () => <MetricChart slide={currentSlide} accent={getResolved(theme).accent} large />;
 
   // Dedicated Visual Frame - Strictly separated from text to avoid visual overlap
   const renderVisualStage = (className = 'h-full min-h-[340px]') => (
@@ -473,8 +439,9 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                     className="p-6 rounded-3xl bg-stone-900/90 border border-stone-800 space-y-4 shadow-xl"
                   >
                     <div className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-400 font-mono text-sm font-bold">
-                      0{idx + 1}
+                      {String(idx + 1).padStart(2, '0')}
                     </div>
+                    {b.tag && <div className="text-[11px] font-mono uppercase tracking-widest text-stone-400">{b.tag}</div>}
                     <h3 className="font-serif text-xl font-bold text-white">{b.title}</h3>
                     <p className="text-sm text-stone-300 leading-relaxed">{b.desc}</p>
                   </div>
@@ -512,9 +479,11 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                     </div>
                     <div className="mt-6 pt-4 border-t border-stone-800 flex items-center justify-between text-xs text-stone-300">
                       <span>{m.trend}</span>
-                      <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 font-mono font-semibold">
-                        {m.change}
-                      </span>
+                      {m.change && (
+                        <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 font-mono font-semibold">
+                          {m.change}
+                        </span>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -562,7 +531,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className={`grid grid-cols-1 ${COLS[Math.min(6, Math.max(1, currentSlide.bulletPoints.length))]} gap-4`}>
                 {currentSlide.bulletPoints.map((b, idx) => (
                   <div
                     key={idx}
@@ -574,18 +543,82 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                           {idx + 1}
                         </span>
                         <span className="text-[11px] font-mono uppercase tracking-wider text-stone-400">
-                          PHASE 0{idx + 1}
+                          {b.tag || `Step ${idx + 1}`}
                         </span>
                       </div>
                       <h4 className="font-serif text-base font-semibold text-white">{b.title}</h4>
                       <p className="text-xs text-stone-300 mt-2 leading-relaxed">{b.desc}</p>
                     </div>
-                    <div className="text-[11px] text-amber-400 font-mono mt-4">
-                      {idx === 0 ? '✓ COMPLETE' : idx === 1 ? '● IN FLIGHT' : '○ UPCOMING'}
-                    </div>
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* 7. COMPARISON */}
+          {currentSlide.layout === 'comparison' && (
+            <div className="space-y-8">
+              <div>
+                <h1 className="font-serif text-4xl sm:text-5xl font-bold text-white">{currentSlide.title}</h1>
+                {currentSlide.subtitle && <p className="text-base text-stone-300 mt-2">{currentSlide.subtitle}</p>}
+              </div>
+              <div className="relative grid grid-cols-1 md:grid-cols-2 gap-6">
+                {columns.slice(0, 2).map((c, ci) => (
+                  <div
+                    key={ci}
+                    className={`p-7 rounded-3xl border shadow-xl ${ci === 0 ? 'bg-stone-900/90 border-stone-800' : 'bg-amber-400/10 border-amber-400/40'}`}
+                  >
+                    <h3 className="font-serif text-2xl font-bold text-white pb-3 mb-4 border-b border-stone-800">{c.heading}</h3>
+                    <ul className="space-y-3">
+                      {c.points.map((pt, pi) => (
+                        <li key={pi} className="flex items-start gap-3 text-base text-stone-200 leading-relaxed">
+                          <span className={`mt-2 w-2 h-2 rounded-full shrink-0 ${ci === 0 ? 'bg-stone-500' : 'bg-amber-400'}`} />
+                          <span>{pt}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+                <div className="hidden md:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-amber-400 text-stone-950 items-center justify-center text-sm font-bold shadow-lg">
+                  VS
+                </div>
+              </div>
+              {currentSlide.content && <p className="text-lg text-center text-white font-medium">{currentSlide.content}</p>}
+            </div>
+          )}
+
+          {/* 8. GRID CARDS */}
+          {currentSlide.layout === 'grid-cards' && (
+            <div className="space-y-8">
+              <div>
+                <h1 className="font-serif text-4xl sm:text-5xl font-bold text-white">{currentSlide.title}</h1>
+                {currentSlide.subtitle && <p className="text-base text-stone-300 mt-2">{currentSlide.subtitle}</p>}
+              </div>
+              <div className={`grid grid-cols-1 ${GRID_COLS[Math.min(6, Math.max(1, currentSlide.bulletPoints.length))]} gap-5`}>
+                {currentSlide.bulletPoints.map((b, idx) => (
+                  <div
+                    key={idx}
+                    className={`p-6 rounded-3xl border shadow-xl space-y-2 ${idx % 3 === 0 ? 'bg-amber-400/10 border-amber-400/40' : 'bg-stone-900/90 border-stone-800'}`}
+                  >
+                    <div className="text-xs font-mono font-bold uppercase tracking-widest text-amber-400">
+                      {b.tag || String(idx + 1).padStart(2, '0')}
+                    </div>
+                    <h3 className="font-serif text-xl font-bold text-white">{b.title}</h3>
+                    <p className="text-sm text-stone-300 leading-relaxed">{b.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 9. BIG STATEMENT */}
+          {currentSlide.layout === 'big-statement' && (
+            <div className="max-w-5xl py-10">
+              <div className="w-24 h-2 rounded-full bg-amber-400 mb-8" />
+              <h1 className="font-serif text-5xl sm:text-6xl lg:text-7xl font-bold leading-[1.05] text-white tracking-tight">
+                {currentSlide.content || currentSlide.title}
+              </h1>
+              {currentSlide.subtitle && <p className="text-xl text-stone-300 mt-8 max-w-3xl">{currentSlide.subtitle}</p>}
             </div>
           )}
 

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Slide, SlideLayout, ThemeConfig, ThreeArchetype, PresentationDeck } from '../types/presentation';
 import { ThreeCanvas } from './ThreeCanvas';
 import { ThemeDecor } from './ThemeDecor';
+import { MetricChart } from './MetricChart';
 import { themeCssVars, getResolved } from '../data/themes';
 import { searchImages, ImageResult } from '../utils/imageSearchClient';
 import { getStockImageForSlide, CURATED_STOCK_PHOTOS, ALL_STOCK_PHOTOS } from '../utils/stockImages';
@@ -86,7 +87,27 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
     { id: 'quote-spotlight', label: 'Quote Spotlight', icon: '❝' },
     { id: 'timeline-milestone', label: 'Roadmap', icon: '⇢' },
     { id: 'showcase-fullscreen', label: 'Full Stage', icon: '❖' },
+    { id: 'comparison', label: 'Comparison', icon: '⇄' },
+    { id: 'grid-cards', label: 'Grid', icon: '▦' },
+    { id: 'big-statement', label: 'Statement', icon: '❗' },
   ];
+
+  // Tailwind needs literal class names, so map item counts to grid classes
+  const COLS: Record<number, string> = { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-4', 5: 'md:grid-cols-5', 6: 'md:grid-cols-6' };
+  const GRID_COLS: Record<number, string> = { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-2', 5: 'md:grid-cols-3', 6: 'md:grid-cols-3' };
+  const updateBullet = (idx: number, patch: Partial<{ title: string; desc: string; tag: string }>) => {
+    const newBullets = slide.bulletPoints.map((b, i) => (i === idx ? { ...b, ...patch } : b));
+    onUpdateSlide({ bulletPoints: newBullets });
+  };
+  const columns = slide.columns && slide.columns.length
+    ? slide.columns
+    : [
+        { heading: 'Option A', points: slide.bulletPoints.slice(0, 2).map((b) => b.title) },
+        { heading: 'Option B', points: slide.bulletPoints.slice(2, 4).map((b) => b.title) },
+      ];
+  const updateColumn = (idx: number, patch: Partial<{ heading: string; points: string[] }>) => {
+    onUpdateSlide({ columns: columns.map((c, i) => (i === idx ? { ...c, ...patch } : c)) });
+  };
 
   const archetypes: { id: ThreeArchetype; label: string }[] = [
     { id: 'sculpted-ribbon', label: 'Sculpted Ribbon' },
@@ -124,67 +145,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
   };
 
   // Render SVG Data Chart for Rule 5 ("Charts, diagrams and icons when they communicate better than photography")
-  const renderDataChart = () => (
-    <div className="vd-keep w-full h-full p-4 flex flex-col justify-between bg-stone-900/90 text-stone-100 rounded-2xl border border-stone-800">
-      <div className="flex items-center justify-between pb-2 border-b border-stone-800 text-xs">
-        <div className="flex items-center gap-1.5 font-medium text-amber-400">
-          <BarChart3 className="w-4 h-4" />
-          <span>Strategic Trajectory & KPI Synthesis</span>
-        </div>
-        <span className="text-[10px] font-mono text-stone-400">Live Telemetry</span>
-      </div>
-
-      {/* SVG Bar & Trend Visualizer */}
-      <div className="py-2 flex-1 flex flex-col justify-center">
-        <svg viewBox="0 0 320 120" className="w-full h-28 overflow-visible">
-          <defs>
-            <linearGradient id="barGlow" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.9" />
-              <stop offset="100%" stopColor="#d97706" stopOpacity="0.2" />
-            </linearGradient>
-            <linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#10b981" />
-              <stop offset="100%" stopColor="#38bdf8" />
-            </linearGradient>
-          </defs>
-
-          {/* Grid lines */}
-          <line x1="20" y1="10" x2="300" y2="10" stroke="#334155" strokeDasharray="3 3" strokeWidth="0.8" />
-          <line x1="20" y1="50" x2="300" y2="50" stroke="#334155" strokeDasharray="3 3" strokeWidth="0.8" />
-          <line x1="20" y1="90" x2="300" y2="90" stroke="#334155" strokeWidth="1" />
-
-          {/* Metric Columns */}
-          <rect x="40" y="35" width="28" height="55" rx="4" fill="url(#barGlow)" />
-          <rect x="110" y="20" width="28" height="70" rx="4" fill="url(#barGlow)" />
-          <rect x="180" y="12" width="28" height="78" rx="4" fill="url(#barGlow)" />
-          <rect x="250" y="5" width="28" height="85" rx="4" fill="#fbbf24" />
-
-          {/* Trend Polyline */}
-          <path
-            d="M 54 45 Q 124 25, 194 18 T 264 10"
-            fill="none"
-            stroke="url(#lineGrad)"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
-          <circle cx="264" cy="10" r="4" fill="#38bdf8" />
-        </svg>
-
-        {/* Labels below chart */}
-        <div className="flex justify-between text-[9px] font-mono text-stone-400 px-4 mt-1">
-          <span>Q1 Benchmark</span>
-          <span>Q2 Scaling</span>
-          <span>Q3 Optimization</span>
-          <span className="text-amber-400 font-bold">Target Peak</span>
-        </div>
-      </div>
-
-      <div className="pt-2 border-t border-stone-800 flex items-center justify-between text-[10px] text-stone-400 font-sans">
-        <span>Variance: +24.8% Projected</span>
-        <span className="text-emerald-400 font-mono font-medium">Verified Growth</span>
-      </div>
-    </div>
-  );
+  const renderDataChart = () => <MetricChart slide={slide} accent={palette.accent} />;
 
   // Dedicated Visual Frame Component (Non-overlapping, strictly isolated from text)
   const renderVisualStage = (customClasses = 'h-full min-h-[280px]') => (
@@ -618,8 +579,8 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                       />
                     </div>
                     <div className="text-right">
-                      <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-semibold font-mono">
-                        {m.change || '+10%'}
+                      <span className={`px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-semibold font-mono ${m.change ? '' : 'hidden'}`}>
+                        {m.change}
                       </span>
                       <input
                         disabled={isReadOnly}
@@ -675,7 +636,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                   >
                     <div>
                       <div className="w-7 h-7 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-800 font-serif text-xs font-bold mb-2">
-                        0{idx + 1}
+                        {String(idx + 1).padStart(2, '0')}
                       </div>
                       <input
                         disabled={isReadOnly}
@@ -700,9 +661,11 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                         className="text-xs text-stone-600 leading-relaxed bg-transparent resize-none w-full focus:outline-none mt-1.5"
                       />
                     </div>
-                    <div className="pt-2 border-t border-stone-100 text-[10px] font-sans text-stone-400">
-                      PILLAR 0{idx + 1}
-                    </div>
+                    {b.tag && (
+                      <div className="pt-2 border-t border-stone-100 text-[10px] font-sans uppercase tracking-wider text-stone-400">
+                        {b.tag}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -735,7 +698,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div className={`grid grid-cols-1 ${COLS[Math.min(6, Math.max(1, slide.bulletPoints.length))]} gap-3`}>
                 {slide.bulletPoints.map((b, idx) => (
                   <div
                     key={idx}
@@ -746,9 +709,14 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                         <span className="w-5 h-5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold flex items-center justify-center font-mono">
                           {idx + 1}
                         </span>
-                        <span className="text-[10px] font-mono text-stone-400 uppercase">
-                          PHASE 0{idx + 1}
-                        </span>
+                        <input
+                          disabled={isReadOnly}
+                          type="text"
+                          value={b.tag || ''}
+                          placeholder={`Step ${idx + 1}`}
+                          onChange={(e) => updateBullet(idx, { tag: e.target.value })}
+                          className="text-[10px] font-mono text-stone-400 uppercase bg-transparent focus:outline-none w-full"
+                        />
                       </div>
                       <input
                         disabled={isReadOnly}
@@ -830,6 +798,154 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
               <div className="md:col-span-4 h-full">
                 {renderVisualStage('h-full min-h-[260px]')}
               </div>
+            </div>
+          )}
+
+          {/* LAYOUT 8: COMPARISON (two columns, same criteria) */}
+          {slide.layout === 'comparison' && (
+            <div className="flex flex-col my-auto space-y-4 flex-1 justify-center">
+              <div>
+                <textarea
+                  disabled={isReadOnly}
+                  rows={1}
+                  value={slide.title}
+                  onChange={(e) => onUpdateSlide({ title: e.target.value })}
+                  className="font-serif text-2xl sm:text-3xl font-bold text-stone-900 bg-transparent resize-none border-b border-transparent hover:border-stone-300 focus:border-amber-400 focus:outline-none w-full"
+                />
+                <input
+                  disabled={isReadOnly}
+                  type="text"
+                  value={slide.subtitle}
+                  onChange={(e) => onUpdateSlide({ subtitle: e.target.value })}
+                  className="text-xs sm:text-sm text-stone-600 bg-transparent border-b border-transparent hover:border-stone-300 focus:border-amber-400 focus:outline-none w-full mt-1"
+                />
+              </div>
+              <div className="relative grid grid-cols-1 md:grid-cols-2 gap-4">
+                {columns.slice(0, 2).map((c, ci) => (
+                  <div
+                    key={ci}
+                    className={`p-4 rounded-2xl border shadow-sm ${ci === 0 ? 'bg-white/95 border-stone-200/90' : 'bg-amber-50 border-amber-300'}`}
+                  >
+                    <input
+                      disabled={isReadOnly}
+                      type="text"
+                      value={c.heading}
+                      onChange={(e) => updateColumn(ci, { heading: e.target.value })}
+                      className="font-serif text-lg font-bold text-stone-900 bg-transparent w-full focus:outline-none border-b border-stone-200 pb-1.5 mb-2"
+                    />
+                    <ul className="space-y-1.5">
+                      {c.points.map((pt, pi) => (
+                        <li key={pi} className="flex items-start gap-2 text-xs text-stone-700 leading-relaxed">
+                          <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${ci === 0 ? 'bg-stone-400' : 'bg-amber-500'}`} />
+                          <input
+                            disabled={isReadOnly}
+                            type="text"
+                            value={pt}
+                            onChange={(e) => updateColumn(ci, { points: c.points.map((x, xi) => (xi === pi ? e.target.value : x)) })}
+                            className="bg-transparent w-full focus:outline-none"
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+                <div className="hidden md:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-amber-600 text-white items-center justify-center text-[10px] font-bold shadow-md">
+                  VS
+                </div>
+              </div>
+              {slide.content && (
+                <textarea
+                  disabled={isReadOnly}
+                  rows={1}
+                  value={slide.content}
+                  onChange={(e) => onUpdateSlide({ content: e.target.value })}
+                  className="text-sm font-medium text-stone-800 text-center bg-transparent resize-none w-full focus:outline-none"
+                />
+              )}
+            </div>
+          )}
+
+          {/* LAYOUT 9: GRID CARDS (SWOT, agenda, features, team, FAQ) */}
+          {slide.layout === 'grid-cards' && (
+            <div className="flex flex-col my-auto space-y-3 flex-1 justify-center">
+              <div>
+                <textarea
+                  disabled={isReadOnly}
+                  rows={1}
+                  value={slide.title}
+                  onChange={(e) => onUpdateSlide({ title: e.target.value })}
+                  className="font-serif text-2xl sm:text-3xl font-bold text-stone-900 bg-transparent resize-none border-b border-transparent hover:border-stone-300 focus:border-amber-400 focus:outline-none w-full"
+                />
+                {slide.subtitle && (
+                  <input
+                    disabled={isReadOnly}
+                    type="text"
+                    value={slide.subtitle}
+                    onChange={(e) => onUpdateSlide({ subtitle: e.target.value })}
+                    className="text-xs sm:text-sm text-stone-600 bg-transparent border-b border-transparent hover:border-stone-300 focus:border-amber-400 focus:outline-none w-full mt-1"
+                  />
+                )}
+              </div>
+              <div className={`grid grid-cols-1 ${GRID_COLS[Math.min(6, Math.max(1, slide.bulletPoints.length))]} gap-3`}>
+                {slide.bulletPoints.map((b, idx) => (
+                  <div
+                    key={idx}
+                    className={`p-3.5 rounded-2xl border shadow-sm ${idx % 3 === 0 ? 'bg-amber-50 border-amber-300' : 'bg-white/95 border-stone-200/90'}`}
+                  >
+                    <input
+                      disabled={isReadOnly}
+                      type="text"
+                      value={b.tag || ''}
+                      placeholder={String(idx + 1).padStart(2, '0')}
+                      onChange={(e) => updateBullet(idx, { tag: e.target.value })}
+                      className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-700 bg-transparent focus:outline-none w-full"
+                    />
+                    <input
+                      disabled={isReadOnly}
+                      type="text"
+                      value={b.title}
+                      onChange={(e) => updateBullet(idx, { title: e.target.value })}
+                      className="font-serif text-sm font-semibold text-stone-900 bg-transparent w-full focus:outline-none mt-1"
+                    />
+                    <textarea
+                      disabled={isReadOnly}
+                      rows={2}
+                      value={b.desc}
+                      onChange={(e) => updateBullet(idx, { desc: e.target.value })}
+                      className="text-[11px] text-stone-600 leading-relaxed bg-transparent resize-none w-full focus:outline-none mt-1"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* LAYOUT 10: BIG STATEMENT (one line, huge) */}
+          {slide.layout === 'big-statement' && (
+            <div className="flex flex-col my-auto flex-1 justify-center px-2 sm:px-8">
+              <div className="w-16 h-1.5 rounded-full bg-amber-600 mb-5" />
+              <textarea
+                disabled={isReadOnly}
+                rows={3}
+                value={slide.content || slide.title}
+                onChange={(e) => onUpdateSlide({ content: e.target.value })}
+                className="font-serif text-3xl sm:text-4xl lg:text-5xl font-bold leading-tight text-stone-900 bg-transparent resize-none w-full focus:outline-none"
+              />
+              <input
+                disabled={isReadOnly}
+                type="text"
+                value={slide.subtitle}
+                placeholder="Supporting line"
+                onChange={(e) => onUpdateSlide({ subtitle: e.target.value })}
+                className="text-sm sm:text-base text-stone-600 bg-transparent focus:outline-none w-full mt-4"
+              />
+              <input
+                disabled={isReadOnly}
+                type="text"
+                value={slide.title}
+                onChange={(e) => onUpdateSlide({ title: e.target.value })}
+                className="text-[11px] font-mono uppercase tracking-widest text-stone-400 bg-transparent focus:outline-none w-full mt-6"
+              />
             </div>
           )}
 

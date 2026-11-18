@@ -1,0 +1,542 @@
+// The deck-writing pipeline: understand the prompt -> plan every slide -> write -> normalise.
+// Kept separate from server.ts so the steps are easy to read and change.
+import {
+  analyzePromptLocally,
+  buildSlidePlan,
+  buildFormatPlan,
+  clampSlides,
+  sameHeading,
+  classifyKind,
+  MAX_SLIDES,
+  SLIDE_KINDS,
+  KIND_LABELS,
+  type FormatRequest,
+} from '../src/utils/promptAnalysis.ts';
+import { THEME_LIST, THEME_MAP } from '../src/data/themes.ts';
+import type { SlideKind } from '../src/types/presentation.ts';
+
+export type AskJson = (prompt: string, validate: (d: any) => boolean, temperature?: number) => Promise<any>;
+
+const VALID_ARCHETYPES = ['sculpted-ribbon', 'organic-bloom', 'crystalline-gem', 'serene-arch', 'harmony-globe', 'fluid-wave'];
+const VALID_MATERIALS = ['champagne', 'rose-quartz', 'sage', 'alabaster', 'pearl', 'terracotta'];
+const VALID_TRANSITIONS = ['glass-fade', 'depth-zoom', 'parallax-orbit', 'isometric-reveal', 'cube-flip'];
+
+// ---------------------------------------------------------------------------
+// STEP 1: Understand the prompt (rules + Gemini) and lock in the requirements
+// ---------------------------------------------------------------------------
+export interface DeckRequirements {
+  topic: string;
+  deckTitle: string;
+  deckSubtitle: string;
+  audience: string;
+  tone: string;
+  colourHint: string;
+  slideCount: number;
+  slideCountSource: 'prompt' | 'selector' | 'default';
+  headings: string[];
+  mustInclude: string[];
+  plan: (string | null)[];
+  /** Format each slide MUST use (null = planner decides). */
+  kinds: (SlideKind | null)[];
+  /** Formats the user asked for without saying which slide ("a comparison slide"). */
+  unplaced: FormatRequest[];
+  formatRequests: FormatRequest[];
+}
+
+export async function analyzePrompt(ask: AskJson, userPrompt: string, selectorCount: number | null, fallbackAudience: string): Promise<DeckRequirements> {
+  const local = analyzePromptLocally(userPrompt);
+
+  let gem: any = {};
+  try {
+    gem = await ask(
+      `You read presentation requests and extract the user's EXACT requirements. Do not invent requirements.
+USER REQUEST: """${userPrompt}"""
+
+Slide formats available: ${SLIDE_KINDS.map((k) => `"${k}" = ${KIND_LABELS[k]}`).join('; ')}.
+
+Return JSON:
+{
+  "topic": "the subject of the presentation in a few words",
+  "deckTitle": "a strong, specific title for the deck (not generic)",
+  "deckSubtitle": "one-line subtitle",
+  "audience": "who it is for (use what the user said, else a sensible guess)",
+  "tone": "tone/style the user asked for, else 'clear, confident and engaging'",
+  "colourHint": "colours, mood or look the user asked for (e.g. 'dark and techy', 'blue'), else ''",
+  "slideCount": number or null (ONLY if the user stated how many slides/pages),
+  "explicitHeadings": ["only slide headings/titles/sections the user explicitly listed, copied word-for-word, in order; [] if none"],
+  "formatRequests": [{ "slide": number or null (only if the user said which slide), "format": one of the formats above, "about": "what that slide is about, if said" }],
+  "mustInclude": ["other specific things the user said must be included (e.g. 'pricing', 'sources'); [] if none"]
+}
+"formatRequests" lists ONLY slide types the user explicitly asked for (e.g. "a slide comparing X and Y" -> comparison, "slide 3 should be a timeline" -> timeline, "a SWOT slide" -> grid). [] if none.`,
+      (d) => d && typeof d === 'object',
+      0.1
+    );
+  } catch (err: any) {
+    console.warn('[API] Prompt analysis by Gemini failed, using rule-based analysis only:', err?.message || err);
+  }
+
+  // Headings: explicit rule-based detection wins (exact wording); otherwise Gemini's explicit list
+  const gemHeadings: string[] = Array.isArray(gem.explicitHeadings)
+    ? gem.explicitHeadings.map((h: any) => String(h).trim()).filter(Boolean).slice(0, MAX_SLIDES)
+    : [];
+  const headings = local.headings.length ? local.headings.slice(0, MAX_SLIDES) : gemHeadings;
+
+  // Slide count priority: number in the prompt > slide-count selector > number of headings > default 6
+  let slideCount: number;
+  let slideCountSource: DeckRequirements['slideCountSource'];
+  const gemCount = Number(gem.slideCount);
+  if (local.slideCount) {
+    slideCount = local.slideCount;
+    slideCountSource = 'prompt';
+  } else if (Number.isFinite(gemCount) && gemCount > 0) {
+    slideCount = clampSlides(gemCount);
+    slideCountSource = 'prompt';
+  } else if (selectorCount) {
+    slideCount = clampSlides(selectorCount);
+    slideCountSource = 'selector';
+  } else if (headings.length) {
+    slideCount = headings.length;
+    slideCountSource = 'prompt';
+  } else {
+    slideCount = 6;
+    slideCountSource = 'default';
+  }
+
+  // Format requests: rule-based first, then any extra ones Gemini understood
+  const formatRequests: FormatRequest[] = [...local.formats];
+  if (Array.isArray(gem.formatRequests)) {
+    const gemReqs = gem.formatRequests
+      .map((f: any) => ({
+        kind: SLIDE_KINDS.includes(f?.format) ? (f.format as SlideKind) : classifyKind(String(f?.format || '')),
+        slide: Number.isFinite(Number(f?.slide)) && Number(f.slide) > 0 ? Math.round(Number(f.slide)) : null,
+        about: String(f?.about || '').slice(0, 120),
+      }))
+      .filter((f: any) => f.kind);
+    for (const g of gemReqs) {
+      const sameKind = formatRequests.filter((x) => x.kind === g.kind);
+      if (g.slide) {
+        if (sameKind.some((x) => x.slide === g.slide)) continue;
+        const loose = sameKind.find((x) => x.slide === null);
+        if (loose) loose.slide = g.slide; // Gemini worked out where the user wanted it
+        else formatRequests.push({ slide: g.slide, kind: g.kind, about: g.about, phrase: KIND_LABELS[g.kind as SlideKind].split(' (')[0] });
+      } else if (sameKind.length < gemReqs.filter((x: any) => x.kind === g.kind).length) {
+        formatRequests.push({ slide: null, kind: g.kind, about: g.about, phrase: KIND_LABELS[g.kind as SlideKind].split(' (')[0] });
+      }
+    }
+  }
+  // Every requested format needs a slide: grow the deck if the user asked for more formats than slides
+  const minNeeded = Math.max(headings.length, ...formatRequests.map((f) => f.slide || 0), formatRequests.length + 1);
+  if (slideCountSource !== 'prompt' && slideCount < minNeeded) slideCount = clampSlides(minNeeded);
+
+  const plan = buildSlidePlan(slideCount, headings);
+  const { kinds, unplaced } = buildFormatPlan(plan, formatRequests);
+
+  // Merge must-include items from both analyses, skipping near-duplicates ("a SWOT analysis" vs "SWOT analysis")
+  const norm = (x: string) => x.toLowerCase().replace(/\b(a|an|the|some)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const mustInclude: string[] = [];
+  for (const item of [...(local.mustInclude || []), ...(Array.isArray(gem.mustInclude) ? gem.mustInclude.map(String) : [])]) {
+    const k = norm(item);
+    // "include a comparison slide" is a format request, not content
+    if (/\bslides?\b/i.test(item) && classifyKind(item)) continue;
+    if (k && !mustInclude.some((m) => norm(m).includes(k) || k.includes(norm(m)))) mustInclude.push(item.trim());
+  }
+  mustInclude.splice(8);
+
+  return {
+    topic: String(gem.topic || local.topic || userPrompt).slice(0, 160),
+    deckTitle: String(gem.deckTitle || local.topic || userPrompt).slice(0, 120),
+    deckSubtitle: String(gem.deckSubtitle || ''),
+    audience: String(gem.audience || fallbackAudience),
+    tone: String(gem.tone || 'clear, confident and engaging'),
+    colourHint: String(gem.colourHint || ''),
+    slideCount: plan.length,
+    slideCountSource,
+    headings,
+    mustInclude,
+    plan,
+    kinds,
+    unplaced,
+    formatRequests,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// STEP 2: Plan the whole deck first (one call), so every slide has its own job
+// ---------------------------------------------------------------------------
+export interface BlueprintSlide {
+  title: string | null; // null = writer chooses
+  kind: SlideKind;
+  angle: string; // the one thing this slide says that no other slide says
+  imageSearchQuery: string;
+  required: boolean; // kind was required by the user
+}
+
+export interface Blueprint {
+  themeId: string | null;
+  slides: BlueprintSlide[];
+}
+
+const VARIETY: SlideKind[] = ['story', 'pillars', 'metrics', 'comparison', 'timeline', 'grid', 'statement', 'story', 'quote'];
+
+function themeMenu(): string {
+  return THEME_LIST.map((t) => `${t.id} (${t.paletteName}, ${t.familyName}, ${t.isDark ? 'dark' : 'light'})`).join('; ');
+}
+
+export async function planDeck(ask: AskJson, req: DeckRequirements, userPrompt: string, pickTheme: boolean): Promise<Blueprint> {
+  const n = req.plan.length;
+  const fixed = req.plan
+    .map((t, i) => {
+      const parts: string[] = [];
+      if (t) parts.push(`title MUST be "${t}"`);
+      if (req.kinds[i]) parts.push(`format MUST be "${req.kinds[i]}"`);
+      return `  Slide ${i + 1}: ${parts.length ? parts.join(', ') : 'free'}`;
+    })
+    .join('\n');
+  const unplaced = req.unplaced.length
+    ? `The user ALSO asked for these slides; you MUST put each one on a "free" slide (pick the best position; respect words like "at the end" or "first" in the request):\n${req.unplaced
+        .map((f) => `  - a "${f.kind}" slide${f.about ? ` about ${f.about}` : ''} (user wrote: "${f.phrase}")`)
+        .join('\n')}\n`
+    : '';
+
+  let data: any = null;
+  try {
+    data = await ask(
+      `You are a world-class presentation designer planning a ${n}-slide deck. Plan BEFORE anyone writes.
+
+USER REQUEST: """${userPrompt}"""
+TOPIC: ${req.topic}
+AUDIENCE: ${req.audience}
+TONE: ${req.tone}
+${req.mustInclude.length ? `MUST INCLUDE: ${req.mustInclude.join('; ')}\n` : ''}
+SLIDE FORMATS (choose per slide):
+${SLIDE_KINDS.map((k) => `  - "${k}": ${KIND_LABELS[k]}`).join('\n')}
+
+FIXED BY THE USER:
+${fixed}
+${unplaced}
+PLANNING RULES:
+1. Exactly ${n} slides. Keep every fixed title and fixed format.
+2. Choose the format that fits the CONTENT: two options/sides -> comparison; order/history/steps -> timeline; numbers -> metrics; 4+ parallel items -> grid; a single powerful idea -> statement.
+3. Variety: never use the same format on more than 2 slides in a row; use at least 4 different formats when the deck has 6+ slides (unless the user fixed them).
+4. "angle": one sentence saying the specific point THIS slide makes. No two slides may make the same point. Be concrete (names, numbers, places, examples), never vague.
+5. "title" for free slides: a specific, punchy headline that states the point (e.g. "Drip Brews 4x More Cups per Hour"), not a label like "Overview" or "Key Points".
+6. Slide 1 opens the story with a hook; the last slide lands it (a takeaway, call to action or big statement).
+7. "imageSearchQuery": 2-5 plain words for a stock photo that shows THIS slide's subject (e.g. "barista pouring espresso shot").
+${pickTheme ? `8. "themeId": pick the ONE theme whose colours and mood best match the topic${req.colourHint ? ` and the user's look ("${req.colourHint}")` : ''} (ocean -> blues, forest/nature -> greens, tech -> dark neon, luxury -> black & gold, kids -> playful, history/school -> academic). Themes: ${themeMenu()}\n` : ''}
+Respond ONLY with JSON:
+{ ${pickTheme ? '"themeId": "...", ' : ''}"slides": [ { "title": "...", "kind": "...", "angle": "...", "imageSearchQuery": "..." } ] }`,
+      (d) => d && Array.isArray(d.slides) && d.slides.length > 0,
+      0.8
+    );
+  } catch (err: any) {
+    console.warn('[API] Deck planning failed, using a default plan:', err?.message || err);
+  }
+
+  const raw: any[] = Array.isArray(data?.slides) ? data.slides : [];
+  const slides: BlueprintSlide[] = req.plan.map((fixedTitle, i) => {
+    const r = raw[i] || {};
+    const required = !!req.kinds[i];
+    const proposed = SLIDE_KINDS.includes(r.kind) ? (r.kind as SlideKind) : null;
+    const kind = req.kinds[i] || proposed || (i === 0 ? 'hero' : i === n - 1 && n > 2 ? 'statement' : VARIETY[(i - 1) % VARIETY.length]);
+    return {
+      title: fixedTitle || (r.title ? String(r.title).slice(0, 110) : null),
+      kind,
+      angle: String(r.angle || '').slice(0, 300),
+      imageSearchQuery: String(r.imageSearchQuery || '').slice(0, 80),
+      required,
+    };
+  });
+
+  // Make sure every "a ___ slide" request really got a slide (the model sometimes forgets)
+  for (const f of req.unplaced) {
+    const have = slides.filter((s) => s.kind === f.kind).length;
+    const want = req.unplaced.filter((u) => u.kind === f.kind).length + req.kinds.filter((k) => k === f.kind).length;
+    if (have >= want) continue;
+    const wantsEnd = /\b(end|last|final|closing)\b/i.test(userPrompt.slice(0, 6000)) && f.kind === 'statement';
+    const order = wantsEnd
+      ? [...slides.keys()].reverse()
+      : [...slides.keys()].sort((a, b) => Math.abs(a - n / 2) - Math.abs(b - n / 2)); // middle first
+    const slot = order.find((i) => !slides[i].required && (n === 1 || i !== 0 || f.kind === 'hero'));
+    if (slot !== undefined) {
+      slides[slot] = { ...slides[slot], kind: f.kind, required: true, angle: f.about ? `About ${f.about}. ${slides[slot].angle}` : slides[slot].angle };
+    }
+  }
+
+  // Break up runs of 3+ identical free formats
+  for (let i = 2; i < slides.length; i++) {
+    const s = slides[i];
+    if (!s.required && s.kind === slides[i - 1].kind && s.kind === slides[i - 2].kind) {
+      s.kind = VARIETY.find((k) => k !== s.kind && k !== slides[i - 1].kind) || 'story';
+    }
+  }
+
+  const themeId = pickTheme && data?.themeId && THEME_MAP[String(data.themeId)] ? String(data.themeId) : null;
+  return { themeId, slides };
+}
+
+// ---------------------------------------------------------------------------
+// STEP 3: Write the slides, a few at a time, following the blueprint exactly
+// ---------------------------------------------------------------------------
+const KIND_RULES: Record<SlideKind, string> = {
+  hero: 'subtitle = a sharp one-line promise; content = a 1-2 sentence hook with a surprising fact or question. bulletPoints: []. metrics: up to 2 headline numbers if they make the hook stronger.',
+  story: 'content = 2-3 vivid sentences with a concrete example; 2-4 bulletPoints.',
+  pillars: 'exactly 3 bulletPoints; each "tag" is a 1-2 word label for that point.',
+  metrics: 'exactly 3 metrics with real figures or clearly labelled estimates (numbers, %, $, years); put a plain number in "value" where possible (e.g. "68%", "$1.2B", "4.5x"); "chartTitle" says what is measured; content = one sentence on what the numbers mean.',
+  timeline: '3-6 bulletPoints in time/step order; each "tag" is the date, year or step label (e.g. "1998", "Step 1", "Week 2").',
+  quote: 'a REAL quote with its real author and role (if unsure, a strong key takeaway with author "Key Takeaway"); content = one sentence on why it matters.',
+  comparison: '"columns": exactly 2 objects {"heading": side name, "points": 3-5 short specific points}; the two sides must be compared on the SAME criteria in the same order; content = a one-sentence verdict or key difference.',
+  grid: '4-6 bulletPoints; each "tag" is the category (for SWOT use exactly "Strength", "Weakness", "Opportunity", "Threat"; for an agenda use "01", "02"...; for features/team use a short label).',
+  statement: 'content = ONE punchy line, max 16 words — the slide shows only this line, huge; subtitle = a short supporting line. bulletPoints: [].',
+};
+
+const BANNED = [
+  "in today's fast-paced world", 'unlock', 'leverage', 'synergy', 'game-changer', 'game changer', 'delve', 'navigate the landscape',
+  'ever-evolving', 'cutting-edge', 'seamless', 'robust', 'paradigm', 'revolutionize', 'key point', 'in conclusion', 'tapestry', 'elevate',
+];
+
+function chunkPrompt(req: DeckRequirements, bp: Blueprint, userPrompt: string, start: number, end: number, themeName: string): string {
+  const outline = bp.slides
+    .map((s, i) => `  ${i + 1}. [${s.kind}] ${s.title ? `"${s.title}"` : '(title: you choose)'}${s.angle ? ` — ${s.angle}` : ''}`)
+    .join('\n');
+  const wanted = bp.slides.slice(start, end).map((s, k) => {
+    const n = start + k + 1;
+    const titleRule = req.plan[start + k] ? `title MUST be exactly "${req.plan[start + k]}"` : s.title ? `title: "${s.title}" (you may sharpen it)` : 'you choose a punchy, specific title';
+    return `- Slide ${n}: format "${s.kind}"; ${titleRule}.\n    Point to make: ${s.angle || 'extend the story logically'}\n    Format rules: ${KIND_RULES[s.kind]}`;
+  });
+
+  return `You are an expert presentation writer creating slides for a ${req.slideCount}-slide deck.
+
+ORIGINAL USER REQUEST (follow every instruction in it): """${userPrompt}"""
+TOPIC: ${req.topic}
+AUDIENCE: ${req.audience}
+TONE: ${req.tone}
+VISUAL THEME: ${themeName}
+${req.mustInclude.length ? `MUST INCLUDE somewhere in the deck: ${req.mustInclude.join('; ')}\n` : ''}
+FULL DECK PLAN (format, title, point) — other writers handle the other slides, so do NOT repeat their points:
+${outline}
+
+WRITE ONLY THESE ${end - start} SLIDE(S):
+${wanted.join('\n')}
+
+WRITING RULES:
+1. Return exactly ${end - start} slide(s), in order. Required titles must be copied exactly, character for character.
+2. Every slide needs at least one concrete detail: a real name, number, date, place or example. No vague filler.
+3. Write like a great speaker, not a brochure: short, active, specific. Bullet titles 2-6 words; bullet "desc" one sentence (max 22 words).
+4. Never use these words/phrases: ${BANNED.join(', ')}.
+5. Never present invented numbers as exact facts; add "est." to the trend for estimates.
+6. Only fill the fields the slide's format needs; leave the others empty ([] or "").
+7. "speakerNotes": 2-4 natural sentences the presenter can say out loud, adding something NOT already on the slide.
+8. "imageSearchQuery": 2-5 plain words a stock photo site would understand, showing THIS slide's subject.
+
+Respond ONLY with JSON:
+{
+  "slides": [
+    {
+      "title": "...",
+      "eyebrow": "short section label, e.g. 02 / THE PROBLEM",
+      "subtitle": "...",
+      "content": "...",
+      "kind": "the format given above",
+      "imageSearchQuery": "...",
+      "bulletPoints": [{ "tag": "...", "title": "...", "desc": "..." }],
+      "metrics": [{ "label": "...", "value": "...", "trend": "...", "change": "..." }],
+      "chartTitle": "...",
+      "columns": [{ "heading": "...", "points": ["...", "..."] }, { "heading": "...", "points": ["...", "..."] }],
+      "quote": { "text": "...", "author": "...", "role": "..." },
+      "speakerNotes": "..."
+    }
+  ]
+}`;
+}
+
+function fallbackSlide(title: string | null, n: number, topic: string, kind: SlideKind): any {
+  return {
+    title: title || (n === 1 ? topic : `${topic}`),
+    eyebrow: `${String(n).padStart(2, '0')} / ${topic.toUpperCase().slice(0, 24)}`,
+    subtitle: '',
+    content: 'Add your key message for this slide here.',
+    kind,
+    imageSearchQuery: `${title || ''} ${topic}`.trim(),
+    bulletPoints: [],
+    metrics: [],
+    speakerNotes: '',
+  };
+}
+
+export async function writeSlides(ask: AskJson, req: DeckRequirements, bp: Blueprint, userPrompt: string, themeName: string): Promise<any[]> {
+  const CHUNK = 4;
+  const ranges: [number, number][] = [];
+  for (let i = 0; i < req.plan.length; i += CHUNK) ranges.push([i, Math.min(i + CHUNK, req.plan.length)]);
+
+  const results = await Promise.all(
+    ranges.map(async ([start, end]) => {
+      const want = end - start;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const data = await ask(
+            chunkPrompt(req, bp, userPrompt, start, end, themeName),
+            (d) => d && Array.isArray(d.slides) && d.slides.length > 0,
+            0.85
+          );
+          const slides = data.slides.slice(0, want);
+          if (slides.length === want || attempt === 1) return slides;
+        } catch (err: any) {
+          console.warn(`[API] Writing slides ${start + 1}-${end} failed (attempt ${attempt + 1}):`, err?.message || err);
+        }
+      }
+      return [];
+    })
+  );
+
+  // Stitch chunks back together and fill any gaps so the count is ALWAYS exact
+  const all: any[] = [];
+  ranges.forEach(([start, end], r) => {
+    for (let i = start; i < end; i++) {
+      all.push(results[r][i - start] || fallbackSlide(req.plan[i], i + 1, req.topic, bp.slides[i].kind));
+    }
+  });
+  if (all.every((s) => s.content === 'Add your key message for this slide here.')) {
+    throw new Error('Gemini could not write the slides. Please try again in a moment.');
+  }
+  return all;
+}
+
+// ---------------------------------------------------------------------------
+// STEP 4: Turn the model's JSON into clean slides with the right layout
+// ---------------------------------------------------------------------------
+const KIND_TO_LAYOUT: Record<SlideKind, string> = {
+  hero: 'hero-full',
+  story: 'hero-split',
+  pillars: 'three-pillars',
+  metrics: 'chart-metric',
+  timeline: 'timeline-milestone',
+  quote: 'quote-spotlight',
+  comparison: 'comparison',
+  grid: 'grid-cards',
+  statement: 'big-statement',
+};
+
+const STORY_LAYOUTS = ['hero-split', 'editorial-split', 'showcase-fullscreen'];
+
+function pickLayout(kind: SlideKind, index: number, sequence: string[], storyCount: number): string {
+  if (kind !== 'story') return KIND_TO_LAYOUT[kind];
+  // Story slides follow the theme family's taste, but rotate so they don't all look the same
+  const familyStory = sequence.filter((l) => STORY_LAYOUTS.includes(l));
+  const options = familyStory.length ? [...new Set([...familyStory, ...STORY_LAYOUTS])] : STORY_LAYOUTS;
+  return options[storyCount % options.length];
+}
+
+const BULLET_LIMIT: Record<SlideKind, number> = { hero: 0, story: 4, pillars: 3, metrics: 3, timeline: 6, quote: 0, comparison: 0, grid: 6, statement: 0 };
+
+export function normaliseSlides(raw: any[], req: DeckRequirements, bp: Blueprint, sequence: string[]) {
+  let storyCount = 0;
+  return raw.map((s, idx) => {
+    const fixedTitle = req.plan[idx];
+    const kind = bp.slides[idx]?.kind || 'story';
+    const layout = pickLayout(kind, idx, sequence, kind === 'story' ? storyCount++ : storyCount);
+    const bullets = Array.isArray(s.bulletPoints)
+      ? s.bulletPoints
+          .map((b: any) => ({
+            title: typeof b === 'string' ? b : String(b?.title || ''),
+            desc: typeof b === 'string' ? '' : String(b?.desc || ''),
+            tag: typeof b === 'string' ? '' : String(b?.tag || ''),
+          }))
+          .filter((b: any) => b.title)
+          .slice(0, BULLET_LIMIT[kind] || 4)
+      : [];
+    const metrics = Array.isArray(s.metrics)
+      ? s.metrics
+          .slice(0, kind === 'hero' ? 2 : 3)
+          .map((m: any) => ({ label: String(m?.label || ''), value: String(m?.value || ''), trend: String(m?.trend || ''), change: String(m?.change || '') }))
+          .filter((m: any) => m.label && m.value)
+      : [];
+    let columns = Array.isArray(s.columns)
+      ? s.columns
+          .slice(0, 2)
+          .map((c: any) => ({
+            heading: String(c?.heading || ''),
+            points: Array.isArray(c?.points) ? c.points.map((p: any) => String(p)).filter(Boolean).slice(0, 5) : [],
+          }))
+          .filter((c: any) => c.heading && c.points.length)
+      : [];
+    // A comparison without columns: build them from bullets so the slide still compares
+    if (kind === 'comparison' && columns.length < 2 && Array.isArray(s.bulletPoints) && s.bulletPoints.length >= 2) {
+      const half = Math.ceil(s.bulletPoints.length / 2);
+      const pts = s.bulletPoints.map((b: any) => String(b?.title || b));
+      columns = [
+        { heading: 'Option A', points: pts.slice(0, half) },
+        { heading: 'Option B', points: pts.slice(half) },
+      ];
+    }
+
+    const visualMode = kind === 'metrics' && metrics.length ? 'data-diagram' : 'stock-image';
+    return {
+      id: `slide-${Date.now()}-${idx + 1}`,
+      // Required headings are forced verbatim, no matter what the model wrote
+      title: fixedTitle || String(s.title || bp.slides[idx]?.title || `Slide ${idx + 1}`),
+      eyebrow: String(s.eyebrow || `${String(idx + 1).padStart(2, '0')} / ${req.topic.toUpperCase().slice(0, 24)}`),
+      subtitle: String(s.subtitle || ''),
+      content: String(s.content || ''),
+      kind,
+      visualSubject: String(s.imageSearchQuery || bp.slides[idx]?.imageSearchQuery || s.title || ''),
+      imageSearchQuery: String(s.imageSearchQuery || bp.slides[idx]?.imageSearchQuery || `${fixedTitle || s.title || ''} ${req.topic}`),
+      visualLayoutType: layout === 'hero-full' ? 'hero-full' : layout === 'chart-metric' ? 'chart-metric' : 'editorial-split',
+      bulletPoints: bullets,
+      metrics,
+      columns,
+      chartTitle: String(s.chartTitle || ''),
+      quote:
+        s.quote && typeof s.quote.text === 'string' && s.quote.text.trim()
+          ? { text: s.quote.text, author: String(s.quote.author || 'Key Takeaway'), role: String(s.quote.role || '') }
+          : { text: String(s.content || '').slice(0, 160), author: 'Key Takeaway', role: req.topic },
+      layout,
+      threeArchetype: VALID_ARCHETYPES[idx % VALID_ARCHETYPES.length],
+      threeSettings: {
+        material: VALID_MATERIALS[idx % VALID_MATERIALS.length],
+        cameraAngle: 'cinematic',
+        animationSpeed: 0.8,
+        wireframe: false,
+        exploded: 0,
+      },
+      speakerNotes: String(s.speakerNotes || ''),
+      transition: VALID_TRANSITIONS[idx % VALID_TRANSITIONS.length],
+      visualMode,
+    };
+  });
+}
+
+export function buildChecks(req: DeckRequirements, slides: any[]) {
+  const checks: { label: string; passed: boolean }[] = [];
+  checks.push({
+    label: `${req.slideCount} slides${req.slideCountSource === 'prompt' ? ' (as requested)' : req.slideCountSource === 'selector' ? ' (from slide count setting)' : ''}`,
+    passed: slides.length === req.slideCount,
+  });
+  if (req.headings.length) {
+    const used = req.headings.filter((h) => slides.some((s) => sameHeading(s.title, h))).length;
+    checks.push({ label: `${used}/${req.headings.length} of your headings used word-for-word, in order`, passed: used === req.headings.length });
+  }
+  // Each slide format the user asked for
+  const taken = new Set<number>();
+  for (const f of req.formatRequests) {
+    let at = -1;
+    if (f.slide && slides[f.slide - 1]?.kind === f.kind) at = f.slide - 1;
+    else at = slides.findIndex((s, i) => s.kind === f.kind && !taken.has(i));
+    if (at >= 0) taken.add(at);
+    checks.push({
+      label: at >= 0 ? `"${f.phrase}" slide → slide ${at + 1}` : `"${f.phrase}" slide`,
+      passed: at >= 0,
+    });
+  }
+  const deckText = JSON.stringify(slides).toLowerCase();
+  for (const item of req.mustInclude) {
+    const words = item.toLowerCase().split(/\s+/).filter((w) => w.length > 3);
+    const hit = words.length === 0 || words.filter((w) => deckText.includes(w)).length >= Math.ceil(words.length / 2);
+    checks.push({ label: `Includes: ${item}`, passed: hit });
+  }
+  const formatsUsed = new Set(slides.map((s) => s.kind)).size;
+  checks.push({ label: `${formatsUsed} different slide formats used`, passed: slides.length < 4 || formatsUsed >= Math.min(4, slides.length - 1) });
+  const withPhotos = slides.filter((s) => s.imageUrl && s.imageSource !== 'Library').length;
+  const needPhotos = slides.filter((s) => !['statement', 'comparison', 'grid'].includes(s.kind)).length;
+  checks.push({ label: `${withPhotos}/${slides.length} slides got a topic-matched online photo`, passed: withPhotos >= Math.ceil(needPhotos / 2) });
+  return checks;
+}

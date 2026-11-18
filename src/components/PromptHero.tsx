@@ -4,7 +4,7 @@ import { Sparkles, Wand2, Compass, Heart, Coffee, ArrowRight, AlertCircle, Refre
 import { ThreeCanvas } from './ThreeCanvas';
 import { ThemePicker, ThemePreview } from './ThemePicker';
 import { getTheme, THEME_LIST } from '../data/themes';
-import { analyzePromptLocally, MAX_SLIDES } from '../utils/promptAnalysis';
+import { analyzePromptLocally, MAX_SLIDES, KIND_LABELS } from '../utils/promptAnalysis';
 
 interface PromptHeroProps {
   onDeckGenerated: (deck: PresentationDeck) => void;
@@ -24,6 +24,24 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
     }
   });
   const [isThemePickerOpen, setIsThemePickerOpen] = useState(false);
+  // On = the AI picks colours that match the topic (ocean -> blues, forest -> greens)
+  const [autoTheme, setAutoTheme] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('vividdeck_auto_theme') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const toggleAutoTheme = () => {
+    setAutoTheme((on) => {
+      try {
+        localStorage.setItem('vividdeck_auto_theme', on ? 'off' : 'on');
+      } catch {
+        /* storage unavailable */
+      }
+      return !on;
+    });
+  };
   // 'auto' = use the number in the prompt (or a sensible default)
   const [slideCount, setSlideCount] = useState<number | 'auto'>('auto');
   const selectedTheme = getTheme(themeId);
@@ -31,8 +49,11 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
 
   const chooseTheme = (id: string) => {
     setThemeId(id);
+    // Picking a theme by hand means "use this one", so stop auto-matching
+    setAutoTheme(false);
     try {
       localStorage.setItem('vividdeck_last_theme', id);
+      localStorage.setItem('vividdeck_auto_theme', 'off');
     } catch {
       /* ignore */
     }
@@ -98,6 +119,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
         body: JSON.stringify({
           topic: finalTopic,
           themeId,
+          autoTheme,
           slideCount,
           audience: 'General audience',
         }),
@@ -117,7 +139,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
         id: `deck-${Date.now()}`,
         title: data.title || finalTopic,
         subtitle: data.subtitle || 'Executive Presentation Deck',
-        theme: themeId,
+        theme: data.theme || themeId,
         designSystem: data.designSystem,
         requirements: data.requirements,
         slides: data.slides,
@@ -232,7 +254,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
           </div>
 
           {/* Live "what I understood" preview of the prompt */}
-          {topic.trim().length > 8 && (detected.slideCount || detected.headings.length > 0) && (
+          {topic.trim().length > 8 && (detected.slideCount || detected.headings.length > 0 || detected.formats.length > 0) && (
             <div className="p-3 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-900 space-y-1.5">
               <div className="flex items-center gap-1.5 font-semibold">
                 <ListChecks className="w-3.5 h-3.5" /> I'll follow these instructions exactly:
@@ -249,6 +271,18 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
                   {detected.headings.map((h, i) => (
                     <span key={i} className="inline-block px-1.5 py-0.5 mr-1 mb-1 rounded-md bg-white border border-emerald-200">
                       {i + 1}. {h}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {detected.formats.length > 0 && (
+                <div>
+                  • Slide formats:{' '}
+                  {detected.formats.map((f, i) => (
+                    <span key={i} className="inline-block px-1.5 py-0.5 mr-1 mb-1 rounded-md bg-white border border-emerald-200">
+                      {f.slide ? `Slide ${f.slide}: ` : ''}
+                      {KIND_LABELS[f.kind].split(' (')[0]}
+                      {f.about ? ` — ${f.about}` : ''}
                     </span>
                   ))}
                 </div>
@@ -277,6 +311,18 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
               <span className="ml-1 flex items-center gap-1 text-[11px] font-medium text-amber-700">
                 <Palette className="w-3.5 h-3.5" /> Browse {THEME_LIST.length}
               </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isGenerating}
+              onClick={toggleAutoTheme}
+              className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all ${
+                autoTheme ? 'bg-amber-600 text-white border-amber-600 shadow-xs' : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-white'
+              }`}
+              title="When on, the AI picks the theme whose colours fit your topic. Turn off to always use the theme you chose."
+            >
+              {autoTheme ? '✓ Match colours to topic' : 'Match colours to topic'}
             </button>
 
             <div className="flex items-center gap-1.5 flex-wrap">
