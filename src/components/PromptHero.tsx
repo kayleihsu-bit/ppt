@@ -419,7 +419,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
 
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-xs font-sans font-medium text-stone-500">Slides:</span>
-              {(['auto', 3, 5, 7, 10] as const).map((cnt) => (
+              {(['auto', 3, 5, 7, 10, 15] as const).map((cnt) => (
                 <button
                   key={cnt}
                   type="button"
@@ -438,7 +438,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
                 min={1}
                 max={MAX_SLIDES}
                 disabled={isGenerating}
-                value={typeof slideCount === 'number' && ![3, 5, 7, 10].includes(slideCount) ? slideCount : ''}
+                value={typeof slideCount === 'number' && ![3, 5, 7, 10, 15].includes(slideCount) ? slideCount : ''}
                 onChange={(e) => {
                   const v = parseInt(e.target.value, 10);
                   setSlideCount(Number.isFinite(v) ? Math.min(MAX_SLIDES, Math.max(1, v)) : 'auto');
