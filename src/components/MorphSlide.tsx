@@ -377,12 +377,13 @@ export const MorphSlide: React.FC<Props> = ({ slide, index, total, theme, deck, 
         ) : (
           <div style={{ marginTop: cq(1.6) }} className="space-y-[0.7cqw]">
             {bullets.slice(0, 4).map((b, i) => (
-              <motion.div key={i} {...rise((animate ? 0.9 : 0) + i * 0.1)} className="flex gap-[0.8cqw] items-baseline" style={{ ...body, fontSize: cq(1.05), color: 'rgba(255,255,255,0.85)' }}>
-                <span style={{ ...head, color: highlight, fontSize: cq(0.9), minWidth: cq(3) }}>{b.tag || String(i + 1).padStart(2, '0')}</span>
-                <span>
+              <motion.div key={i} {...rise((animate ? 0.9 : 0) + i * 0.1)} style={{ ...body, fontSize: cq(1.05), color: 'rgba(255,255,255,0.85)', borderLeft: `2px solid ${highlight}`, paddingLeft: cq(0.9) }}>
+                {/* Label on its own line so long labels never overlap the text */}
+                <div className="uppercase" style={{ ...head, color: highlight, fontSize: cq(0.75), letterSpacing: '0.12em' }}>{b.tag || String(i + 1).padStart(2, '0')}</div>
+                <div>
                   <b style={{ color: '#fff' }}>{b.title}</b>
                   {b.desc ? ` — ${b.desc}` : ''}
-                </span>
+                </div>
               </motion.div>
             ))}
           </div>

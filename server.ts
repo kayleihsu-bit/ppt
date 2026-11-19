@@ -74,18 +74,43 @@ function parseJson(text: string): any {
   }
 }
 
-/** Ask Gemini for JSON, falling back through the model list. */
-async function askGeminiJson(prompt: string, validate: (data: any) => boolean, temperature = 0.7): Promise<any> {
+// Models that hit their quota are skipped until the quota resets (free tier: ~20 requests/day/model)
+const exhaustedUntil = new Map<string, number>();
+
+function quotaRetryMs(err: any): number | null {
+  const msg = String(err?.message || err || '');
+  if (!/RESOURCE_EXHAUSTED|"code":\s*429|quota/i.test(msg)) return null;
+  const m = msg.match(/retry in (?:(\d+)h)?(?:(\d+)m)?([\d.]+)s/i) || msg.match(/"retryDelay":"(\d+)s"/);
+  if (m && m.length >= 4) return ((+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 1000;
+  if (m) return +m[1] * 1000;
+  return 60 * 60 * 1000;
+}
+
+/**
+ * Ask Gemini for JSON, falling back through the model list.
+ * `prefer` puts one model first (e.g. the lite model for quick jobs, saving the main model's quota).
+ */
+async function askGeminiJson(prompt: string, validate: (data: any) => boolean, temperature = 0.7, prefer?: string): Promise<any> {
   let lastError: any = null;
-  for (const candidate of CANDIDATE_MODELS) {
+  const order = prefer ? [...CANDIDATE_MODELS].sort((a, b) => (a.name === prefer ? -1 : b.name === prefer ? 1 : 0)) : CANDIDATE_MODELS;
+  const now = Date.now();
+  const usable = order.filter((c) => (exhaustedUntil.get(c.name) || 0) <= now);
+  for (const candidate of usable.length ? usable : order) {
     try {
       const response = await generateWithModel(candidate.name, prompt, candidate.timeout, temperature);
       const data = parseJson(response.text || '');
       if (validate(data)) return data;
       lastError = new Error(`Model ${candidate.name} returned an unexpected structure`);
     } catch (err: any) {
-      console.warn(`[API] ${candidate.name} failed:`, err?.message || err);
-      lastError = err;
+      const wait = quotaRetryMs(err);
+      if (wait) {
+        exhaustedUntil.set(candidate.name, Date.now() + wait);
+        console.warn(`[API] ${candidate.name} is out of quota for ${Math.round(wait / 60000)} min — skipping it until then`);
+        lastError = new Error('The free Gemini quota for today has run out on some models.');
+      } else {
+        console.warn(`[API] ${candidate.name} failed:`, err?.message || err);
+        lastError = err;
+      }
     }
   }
   throw lastError || new Error('All Gemini models failed');

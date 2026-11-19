@@ -40,7 +40,7 @@ export const STYLE_RULES: Record<DeckStyle, { plan: string; write: string }> = {
   },
 };
 
-export type AskJson = (prompt: string, validate: (d: any) => boolean, temperature?: number) => Promise<any>;
+export type AskJson = (prompt: string, validate: (d: any) => boolean, temperature?: number, prefer?: string) => Promise<any>;
 
 const VALID_ARCHETYPES = ['sculpted-ribbon', 'organic-bloom', 'crystalline-gem', 'serene-arch', 'harmony-globe', 'fluid-wave'];
 const VALID_MATERIALS = ['champagne', 'rose-quartz', 'sage', 'alabaster', 'pearl', 'terracotta'];
@@ -94,7 +94,8 @@ Return JSON:
 }
 "formatRequests" lists ONLY slide types the user explicitly asked for (e.g. "a slide comparing X and Y" -> comparison, "slide 3 should be a timeline" -> timeline, "a SWOT slide" -> grid). [] if none.`,
       (d) => d && typeof d === 'object',
-      0.1
+      0.1,
+      'gemini-flash-lite-latest' // quick job: use the lite model and save the main model's daily quota
     );
   } catch (err: any) {
     console.warn('[API] Prompt analysis by Gemini failed, using rule-based analysis only:', err?.message || err);
@@ -414,7 +415,8 @@ function fallbackSlide(title: string | null, n: number, topic: string, kind: Sli
 }
 
 export async function writeSlides(ask: AskJson, req: DeckRequirements, bp: Blueprint, userPrompt: string, themeName: string, style: DeckStyle = 'classic'): Promise<any[]> {
-  const CHUNK = 4;
+  // Up to 8 slides per call: fewer calls = fewer requests against the daily quota
+  const CHUNK = 8;
   const ranges: [number, number][] = [];
   for (let i = 0; i < req.plan.length; i += CHUNK) ranges.push([i, Math.min(i + CHUNK, req.plan.length)]);
 
