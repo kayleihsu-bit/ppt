@@ -249,3 +249,51 @@ export async function resolveDeckImages(
     return { url: lib.url, thumb: lib.url, alt: lib.alt, caption: lib.caption, credit: 'Unsplash (built-in library)', source: 'Library' };
   });
 }
+
+
+/**
+ * Find a real logo for a brand/company/organisation.
+ * 1) Wikimedia Commons logo files (clean, high-res PNG renders of SVG logos)
+ * 2) The website's own icon via Google's favicon service
+ */
+export async function findLogo(name: string, domain?: string | null): Promise<{ url: string; source: string } | null> {
+  const clean = (name || '').trim();
+  if (clean) {
+    try {
+      const params = new URLSearchParams({
+        action: 'query',
+        format: 'json',
+        origin: '*',
+        generator: 'search',
+        gsrnamespace: '6',
+        gsrsearch: `${clean} logo`,
+        gsrlimit: '15',
+        prop: 'imageinfo',
+        iiprop: 'url|size|mime',
+        iiurlwidth: '512',
+      });
+      const data = await fetchJson(`https://commons.wikimedia.org/w/api.php?${params}`, {}, 6000);
+      const words = clean.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 1);
+      const pages = (Object.values(data?.query?.pages || {}) as any[]).sort((a, b) => (a.index || 0) - (b.index || 0));
+      const hit = pages.find((p) => {
+        const title = String(p.title || '').toLowerCase();
+        const info = p.imageinfo?.[0];
+        return (
+          info &&
+          /logo/.test(title) &&
+          words.every((w) => title.includes(w)) &&
+          /image\/(svg\+xml|png)/.test(info.mime || '')
+        );
+      });
+      const info = hit?.imageinfo?.[0];
+      if (info) return { url: info.thumburl || info.url, source: 'Wikimedia Commons' };
+    } catch {
+      /* fall through to the site icon */
+    }
+  }
+  const d = (domain || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  if (/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)) {
+    return { url: `https://www.google.com/s2/favicons?domain=${d}&sz=256`, source: d };
+  }
+  return null;
+}

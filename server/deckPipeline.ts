@@ -14,6 +14,7 @@ import {
 } from '../src/utils/promptAnalysis.ts';
 import { THEME_LIST, THEME_MAP } from '../src/data/themes.ts';
 import type { SlideKind, DeckStyle } from '../src/types/presentation.ts';
+import { BRAND_ICONS } from '../src/types/presentation.ts';
 
 /** Extra instructions per deck style, for both the planner and the writer. */
 export const STYLE_RULES: Record<DeckStyle, { plan: string; write: string }> = {
@@ -29,6 +30,13 @@ export const STYLE_RULES: Record<DeckStyle, { plan: string; write: string }> = {
 - Prefer formats: hero, story, metrics (shown as spec lists: "Weight / 1.2 kg", "Price / $375"), grid, comparison.
 - "imageSearchQuery" must describe ONE clear subject on a plain, clean background, studio-lit (e.g. "black backpack studio grey background", "espresso cup white background", "electric car studio"). Avoid busy scenes.`,
     write: `STYLE: SHOWCASE. Write like a premium product page: titles 3-6 words, bold and confident; wrap the ONE most important word of each title in *asterisks* so it is highlighted (e.g. "Create your *own* backpack"). On "hero" slides the title is 2-4 short words (e.g. "New Style Arnold"). "subtitle" = short product-style name or label (2-4 words). content max 30 words. bulletPoints titles 1-3 words (they look like buttons/labels). metrics are specs: label = what it is, value = short figure.`,
+  },
+  morph: {
+    plan: `STYLE: MORPH — a polished corporate template where a logo, contents tabs and a pinned photo glide from slide to slide.
+- Slide 1 is a "hero" cover. Slide 2 MUST be a "grid" contents/agenda slide (title like "Contents" or "What We'll Cover") whose bulletPoints are the names of the main sections that follow. The last slide is a "statement".
+- Middle slides are content slides; prefer story, pillars, metrics, timeline, comparison. Give each a short section name (2-3 words) as its "title".
+- "imageSearchQuery": a clear, relevant photo of people, places or objects for THIS slide (it is shown as a pinned polaroid print).`,
+    write: `STYLE: MORPH. Titles 2-5 words (they become tab labels). "subtitle" = a short line (3-6 words). content = 2-3 short sentences. Max 3 bulletPoints, 2-4 word titles with one short line. On the contents slide, bulletPoints are the section names in order with a one-line desc each.`,
   },
 };
 
@@ -190,6 +198,8 @@ export interface BlueprintSlide {
 
 export interface Blueprint {
   themeId: string | null;
+  /** Real brand behind the topic (for its logo), and an icon to use when there is none. */
+  brand: { name: string; domain: string | null; icon: string; isBrand: boolean };
   slides: BlueprintSlide[];
 }
 
@@ -198,7 +208,7 @@ const VARIETY: SlideKind[] = ['story', 'pillars', 'metrics', 'comparison', 'time
 function themeMenu(style: DeckStyle = 'classic'): string {
   // Give the planner the real colours, not just names, so it can match the topic's mood.
   // Cinematic needs dark themes; Showcase needs light ones with a strong accent colour.
-  const list = style === 'cinematic' ? THEME_LIST.filter((t) => t.isDark) : style === 'showcase' ? THEME_LIST.filter((t) => !t.isDark) : THEME_LIST;
+  const list = style === 'cinematic' ? THEME_LIST.filter((t) => t.isDark) : style === 'showcase' || style === 'morph' ? THEME_LIST.filter((t) => !t.isDark) : THEME_LIST;
   return list.map((t) => `${t.id} [${t.isDark ? 'dark' : 'light'} bg ${t.bg}, accent ${t.accent}, ${t.familyName}]`).join('; ');
 }
 
@@ -245,8 +255,9 @@ PLANNING RULES:
 6. Slide 1 opens the story with a hook; the last slide lands it (a takeaway, call to action or big statement).
 7. "imageSearchQuery": 2-5 plain words for a stock photo that shows THIS slide's subject (e.g. "barista pouring espresso shot").
 ${pickTheme ? `8. "themeId": pick the ONE theme whose colours and mood best match the topic${req.colourHint ? ` and the user's look ("${req.colourHint}")` : ''} (think about the subject's REAL colours: coffee -> warm browns/cream, ocean -> blues, forest/nature -> greens, tech -> dark neon, luxury -> black & gold, kids -> playful, history/school -> academic; never pink for a topic that isn't pink). Themes: ${themeMenu(style)}\n` : ''}
+BRAND: if the topic is about a specific company, product, organisation, school, team or country, give its exact name and official website domain (e.g. {"name": "McDonald's", "domain": "mcdonalds.com", "isBrand": true}); otherwise {"name": "<short topic name>", "domain": null, "isBrand": false}. Also pick "icon" from: ${BRAND_ICONS.join(', ')} — the one that best represents the topic.
 Respond ONLY with JSON:
-{ ${pickTheme ? '"themeId": "...", ' : ''}"slides": [ { "title": "...", "kind": "...", "angle": "...", "imageSearchQuery": "..." } ] }`,
+{ ${pickTheme ? '"themeId": "...", ' : ''}"brand": { "name": "...", "domain": "... or null", "isBrand": true, "icon": "..." }, "slides": [ { "title": "...", "kind": "...", "angle": "...", "imageSearchQuery": "..." } ] }`,
       (d) => d && Array.isArray(d.slides) && d.slides.length > 0,
       0.8
     );
@@ -284,6 +295,13 @@ Respond ONLY with JSON:
     }
   }
 
+  // Morph decks: contents slide second (its cards become the side tabs), statement last
+  if (style === 'morph' && n >= 5) {
+    if (!slides[1].required) slides[1] = { ...slides[1], kind: 'grid', required: true, title: req.plan[1] || slides[1].title || 'Contents' };
+    if (!slides[0].required) slides[0] = { ...slides[0], kind: 'hero' };
+    if (!slides[n - 1].required) slides[n - 1] = { ...slides[n - 1], kind: 'statement' };
+  }
+
   // Break up runs of 3+ identical free formats
   for (let i = 2; i < slides.length; i++) {
     const s = slides[i];
@@ -293,7 +311,15 @@ Respond ONLY with JSON:
   }
 
   const themeId = pickTheme && data?.themeId && THEME_MAP[String(data.themeId)] ? String(data.themeId) : null;
-  return { themeId, slides };
+  const b = data?.brand || {};
+  const icon = (BRAND_ICONS as readonly string[]).includes(String(b.icon)) ? String(b.icon) : 'Sparkles';
+  const brand = {
+    name: String(b.name || req.topic).slice(0, 60),
+    domain: b.domain && b.domain !== 'null' ? String(b.domain).slice(0, 80) : null,
+    icon,
+    isBrand: b.isBrand === true,
+  };
+  return { themeId, brand, slides };
 }
 
 // ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 // Slides move with a "zoom-through" (cinematic) or "slide-across" (showcase) transition,
 // then each slide's own text and photo animations play.
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { PresentationDeck, ThemeConfig } from '../types/presentation';
 import { StyledSlide } from './StyledSlide';
@@ -18,7 +18,7 @@ export const StyledPresenter: React.FC<Props> = ({ deck, theme, initialSlideInde
   const [i, setI] = useState(Math.min(initialSlideIndex, deck.slides.length - 1));
   const [dir, setDir] = useState(1);
   const [showUi, setShowUi] = useState(true);
-  const style = deck.style === 'showcase' ? 'showcase' : 'cinematic';
+  const style = deck.style === 'showcase' ? 'showcase' : deck.style === 'morph' ? 'morph' : 'cinematic';
   const go = (n: number) => {
     const next = Math.max(0, Math.min(deck.slides.length - 1, n));
     if (next === i) return;
@@ -72,11 +72,21 @@ export const StyledPresenter: React.FC<Props> = ({ deck, theme, initialSlideInde
     >
       <div className="relative w-full" style={{ maxWidth: 'calc(100vh * 16 / 9)' }}>
         <div className="relative w-full aspect-[16/9] overflow-hidden">
-          <AnimatePresence initial={false} custom={dir} mode={style === 'cinematic' ? 'sync' : 'sync'}>
-            <motion.div key={deck.slides[i].id} custom={dir} variants={variants as any} initial="enter" animate="center" exit="exit" className="absolute inset-0">
-              <StyledSlide slide={deck.slides[i]} index={i} total={deck.slides.length} theme={theme} style={style} animate deckTitle={deck.title} />
-            </motion.div>
-          </AnimatePresence>
+          {style === 'morph' ? (
+            // Morph: no slide-level transition. The logo, tabs and panel are shared objects
+            // (layoutId) that glide from their old position to their new one.
+            <LayoutGroup>
+              <div key={deck.slides[i].id} className="absolute inset-0">
+                <StyledSlide slide={deck.slides[i]} index={i} total={deck.slides.length} theme={theme} style="morph" animate deckTitle={deck.title} deck={deck} />
+              </div>
+            </LayoutGroup>
+          ) : (
+            <AnimatePresence initial={false} custom={dir} mode="sync">
+              <motion.div key={deck.slides[i].id} custom={dir} variants={variants as any} initial="enter" animate="center" exit="exit" className="absolute inset-0">
+                <StyledSlide slide={deck.slides[i]} index={i} total={deck.slides.length} theme={theme} style={style} animate deckTitle={deck.title} deck={deck} />
+              </motion.div>
+            </AnimatePresence>
+          )}
         </div>
       </div>
 

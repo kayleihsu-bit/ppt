@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Slide, SlideLayout, ThemeConfig, ThreeArchetype, PresentationDeck } from '../types/presentation';
+import { Slide, SlideLayout, ThemeConfig, ThreeArchetype, PresentationDeck, DECK_STYLES } from '../types/presentation';
 import { ThreeCanvas } from './ThreeCanvas';
 import { ThemeDecor } from './ThemeDecor';
 import { MetricChart } from './MetricChart';
@@ -373,12 +373,13 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                 theme={theme}
                 style={deck.style}
                 deckTitle={deck.title}
+                deck={deck}
                 onUpdate={isReadOnly ? undefined : onUpdateSlide}
               />
             </div>
             <div className="flex items-center justify-between text-[11px] text-stone-500 px-1">
               <span>
-                {deck.style === 'cinematic' ? 'Cinematic' : 'Showcase'} style · click the big text to edit it · press Present to see the animations
+                {DECK_STYLES.find((d) => d.id === deck.style)?.label || 'Styled'} style · click the big text to edit it · press Present to see the animations
               </span>
               <button
                 onClick={() => setIsEditingNotes(!isEditingNotes)}

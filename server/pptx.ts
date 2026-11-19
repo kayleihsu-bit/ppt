@@ -195,7 +195,7 @@ class SlideBuilder {
     y: number,
     w: number,
     h: number,
-    o: { fill?: string; fillAlpha?: number; line?: string; lineW?: number; lineAlpha?: number; geom?: string; radius?: number; name?: string; grad?: { from: string; fromAlpha: number; to: string; toAlpha: number; angle: number } } = {}
+    o: { fill?: string; fillAlpha?: number; line?: string; lineW?: number; lineAlpha?: number; geom?: string; radius?: number; name?: string; rot?: number; grad?: { from: string; fromAlpha: number; to: string; toAlpha: number; angle: number } } = {}
   ) {
     const id = this.id++;
     const geom = o.geom || (o.radius ? 'roundRect' : 'rect');
@@ -207,21 +207,21 @@ class SlideBuilder {
         : '<a:noFill/>';
     const line = o.line ? `<a:ln w="${Math.round((o.lineW || 1) * 12700)}"><a:solidFill>${color(o.line, o.lineAlpha)}</a:solidFill></a:ln>` : '<a:ln><a:noFill/></a:ln>';
     this.shapes.push(
-      `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(o.name || `Shape ${id}`)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="${geom}">${adj}</a:prstGeom>${fill}${line}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>`
+      `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(o.name || `Shape ${id}`)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm${o.rot ? ` rot="${Math.round(o.rot * 60000)}"` : ''}><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="${geom}">${adj}</a:prstGeom>${fill}${line}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>`
     );
   }
 
-  text(x: number, y: number, w: number, h: number, paras: Para[], o: { anchor?: 't' | 'ctr' | 'b'; inset?: number; name?: string } = {}) {
+  text(x: number, y: number, w: number, h: number, paras: Para[], o: { anchor?: 't' | 'ctr' | 'b'; inset?: number; name?: string; fill?: string; geom?: string; vert?: boolean } = {}) {
     const paragraphs = paras.filter((p) => p.text || (p.runs && p.runs.some((r) => r.text)));
     if (!paragraphs.length) return;
     const id = this.id++;
     const ins = emu(o.inset ?? 0.05);
     this.shapes.push(
-      `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(o.name || `Text ${id}`)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="${ins}" tIns="${ins}" rIns="${ins}" bIns="${ins}" anchor="${o.anchor || 't'}"><a:normAutofit/></a:bodyPr><a:lstStyle/>${paragraphs.map(paraXml).join('')}</p:txBody></p:sp>`
+      `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(o.name || `Text ${id}`)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="${o.geom || 'rect'}"><a:avLst/></a:prstGeom>${o.fill ? `<a:solidFill>${color(o.fill)}</a:solidFill>` : '<a:noFill/>'}</p:spPr><p:txBody><a:bodyPr wrap="square" lIns="${ins}" tIns="${ins}" rIns="${ins}" bIns="${ins}" anchor="${o.anchor || 't'}"${o.vert ? ' vert="vert270"' : ''}><a:normAutofit/></a:bodyPr><a:lstStyle/>${paragraphs.map(paraXml).join('')}</p:txBody></p:sp>`
     );
   }
 
-  image(img: SlideImage, x: number, y: number, w: number, h: number, rounded = false, shapeName?: string) {
+  image(img: SlideImage, x: number, y: number, w: number, h: number, rounded = false, shapeName?: string, rot = 0) {
     const id = this.id++;
     const n = this.media.length + 1;
     const name = `slide${this.slideNo}_img${n}.${img.ext === 'jpeg' ? 'jpg' : 'png'}`;
@@ -244,7 +244,7 @@ class SlideBuilder {
     }
     const geom = rounded ? `<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 6000"/></a:avLst></a:prstGeom>` : `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`;
     this.shapes.push(
-      `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${esc(shapeName || `Picture ${id}`)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rId}"/><a:srcRect l="${l}" t="${t}" r="${r}" b="${b}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm>${geom}</p:spPr></p:pic>`
+      `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${esc(shapeName || `Picture ${id}`)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rId}"/><a:srcRect l="${l}" t="${t}" r="${r}" b="${b}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm${rot ? ` rot="${Math.round(rot * 60000)}"` : ''}><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm>${geom}</p:spPr></p:pic>`
     );
   }
 
@@ -761,8 +761,146 @@ function layoutShowcase(sb: SlideBuilder, t: T, s: Slide, img: SlideImage | null
   ]);
 }
 
-function buildSlide(no: number, s: Slide, t: T, img: SlideImage | null, style: string = 'classic', total = 1) {
+// ---------------------------------------------------------------- Morph style
+// Objects keep the same "!!name" on every slide (logo, header, tabs, panel, polaroid),
+// so PowerPoint's Morph transition glides them between slides like the template videos.
+function morphRoles(slides: Slide[]) {
+  const agenda = slides.findIndex((s, i) => i > 0 && i < 3 && s.layout === 'grid-cards');
+  const last = slides.length - 1;
+  const closing = last > 1 && slides[last].layout === 'big-statement' ? last : -1;
+  const content = slides.map((_, i) => i).filter((i) => i !== 0 && i !== agenda && i !== closing);
+  return { agenda, closing, content };
+}
+function darkenHex(hex: string, amt: number) {
+  const n = parseInt(hex.replace('#', ''), 16);
+  const f = (c: number) => Math.max(0, Math.round(c * (1 - amt)));
+  return `#${((f((n >> 16) & 255) << 16) | (f((n >> 8) & 255) << 8) | f(n & 255)).toString(16).padStart(6, '0')}`;
+}
+
+function layoutMorph(sb: SlideBuilder, t: T, s: Slide, img: SlideImage | null, idx: number, deck: PresentationDeck, logo: SlideImage | null) {
+  const slides = deck.slides || [];
+  const accent = t.accent;
+  const deep = darkenHex(accent, 0.45);
+  const light = t.isDark ? '#F3F5F8' : t.bg;
+  const ink = t.isDark ? '#14181F' : t.textColor;
+  const hl = luminance(accent) < 0.35 ? '#FFD66B' : '#FFFFFF';
+  const hf = 'Montserrat';
+  const bf = fontName(t.bodyFont);
+  const brandName = stars(deck.brand?.name || deck.title || '');
+  const { agenda, closing, content } = morphRoles(slides);
+  const role = idx === 0 ? 'cover' : idx === agenda ? 'agenda' : idx === closing ? 'closing' : 'content';
+  const sections = content.map((i) => ({ i, title: stars(slides[i].title) }));
+  const cur = sections.findIndex((x) => x.i === idx);
+  const start = Math.max(0, Math.min(sections.length - 6, cur - 2));
+  const tabs = sections.slice(start, start + 6);
+  sb.rect(0, 0, SW, SH, { fill: light });
+
+  const drawLogo = (x: number, y: number, d: number) => {
+    sb.rect(x, y, d, d, { fill: '#FFFFFF', line: accent, lineW: 2, lineAlpha: 0.4, geom: 'ellipse', name: '!!LogoBg' });
+    if (logo) sb.image(logo, x + d * 0.2, y + d * 0.2, d * 0.6, d * 0.6, false, '!!Logo');
+    else sb.text(x, y, d, d, [{ text: (brandName || 'V').charAt(0).toUpperCase(), size: Math.round(d * 30), color: accent, font: hf, bold: true, align: 'ctr' }], { anchor: 'ctr', name: '!!Logo' });
+  };
+  const header = () => {
+    sb.text(SW - 4.6, 0.42, 3.9, 0.42, [{ text: `       ${brandName.toUpperCase().slice(0, 30)}`, size: 10, color: '#FFFFFF', font: hf, bold: true }], { anchor: 'ctr', fill: accent, name: '!!Header', inset: 0.05 });
+    drawLogo(SW - 5.05, 0.3, 0.66);
+  };
+
+  if (role === 'cover') {
+    sb.rect(4.4, 0, SW - 4.4, SH, { grad: { from: darkenHex(accent, 0.1), fromAlpha: 1, to: darkenHex(accent, 0.3), toAlpha: 1, angle: 30 }, name: '!!Panel' });
+    if (img) sb.image(img, 0, 0, 5.2, SH, false, '!!Pic');
+    sb.text(6.2, 2.1, 6.4, 2.2, [{ text: clip(stars(s.title), 70).toUpperCase(), size: 38, color: '#FFFFFF', font: hf, bold: true, align: 'r' }], { anchor: 'b', name: '!!Title' });
+    sb.text(6.2, 4.35, 6.4, 0.7, [{ text: clip(s.subtitle || '', 90), size: 15, color: '#FFFFFF', font: bf, align: 'r' }]);
+    sb.text(6.2, SH - 0.9, 6.4, 0.4, [{ text: brandName.toUpperCase(), size: 10, color: '#FFFFFF', font: hf, bold: true, align: 'r' }]);
+    drawLogo(4.55, SH - 1.6, 1.0);
+    return;
+  }
+  if (role === 'agenda') {
+    header();
+    sb.text(1.0, 2.0, 7, 0.9, [{ text: clip(stars(s.title || 'Contents'), 50), size: 30, color: ink, font: hf, bold: true }], { name: '!!Title' });
+    if (s.subtitle) sb.text(1.0, 2.85, 5.5, 0.6, [{ text: clip(s.subtitle, 80), size: 13, color: t.muted, font: bf }]);
+    const w = Math.min(2.0, 10 / Math.max(tabs.length, 1));
+    tabs.forEach((x, k) => {
+      const tx = SW - 0.8 - (k + 1) * w - k * 0.15;
+      sb.text(tx, 3.75, w, 1.0, [
+        { text: clip(x.title, 26), size: 11, color: '#FFFFFF', font: hf, bold: true, spaceAfter: 0 },
+        { text: String(start + k + 1).padStart(2, '0'), size: 8, color: '#FFFFFF', font: bf },
+      ], { anchor: 'ctr', fill: k === 0 ? deep : accent, name: `!!Tab${x.i}`, inset: 0.12 });
+    });
+    return;
+  }
+  if (role === 'closing') {
+    sb.rect(0.4, 0.4, SW - 0.8, SH - 0.8, { grad: { from: deep, fromAlpha: 1, to: accent, toAlpha: 1, angle: 45 }, name: '!!Panel', radius: 0.03 });
+    drawLogo(SW / 2 - 0.55, 1.4, 1.1);
+    sb.text(1.5, 2.8, SW - 3, 2, [{ text: clip(stars(s.content || s.title), 110), size: 34, color: '#FFFFFF', font: hf, bold: true, align: 'ctr' }], { anchor: 'ctr', name: '!!Title' });
+    if (s.subtitle) sb.text(2, 4.9, SW - 4, 0.7, [{ text: clip(s.subtitle, 120), size: 15, color: hl, font: bf, align: 'ctr' }]);
+    return;
+  }
+
+  // content slide
+  const pos = Math.max(0, cur);
+  const panelR = [0.65, 1.2, 0.8, 1.45][pos % 4];
+  sb.rect(0.8, 1.1, SW - 0.8 - panelR, SH - 1.55, { grad: { from: deep, fromAlpha: 1, to: accent, toAlpha: 1, angle: 20 }, name: '!!Panel', radius: 0.03 });
+  header();
+  tabs.forEach((x, k) => {
+    const active = x.i === idx;
+    sb.text(0, 1.3 + k * 0.95, active ? 0.55 : 0.42, 0.85, [{ text: clip(x.title, 16), size: 7, color: '#FFFFFF', font: hf, bold: true, align: 'ctr' }], {
+      anchor: 'ctr', fill: active ? deep : accent, name: `!!Tab${x.i}`, vert: true, inset: 0.02,
+    });
+  });
+  // pinned polaroid
+  const rot = pos % 2 ? 2.5 : -3;
+  sb.rect(1.3, 1.75, 3.6, 3.9, { fill: '#FFFFFF', rot, name: '!!Polaroid' });
+  if (img) sb.image(img, 1.45, 1.9, 3.3, 2.95, false, '!!Pic', rot);
+  sb.text(1.45, 4.95, 3.3, 0.35, [{ text: clip(`Fig. ${String(pos + 1).padStart(2, '0')} · ${stars(s.imageCaption || s.title)}`, 45), size: 8, color: '#555555', font: bf, italic: true }]);
+  sb.rect(4.55, 1.6, 0.28, 0.28, { fill: '#D61F2C', geom: 'ellipse', name: '!!Pin' });
+
+  const tx = 5.6;
+  const tw = SW - panelR - tx - 0.5;
+  sb.text(tx, 1.75, tw, 0.75, [{ text: clip(stars(s.title), 50).toUpperCase(), size: 26, color: hl, font: hf, bold: true }], { anchor: 'b', name: '!!Title' });
+  if (s.subtitle) sb.text(tx, 2.5, tw, 0.45, [{ text: clip(s.subtitle, 70), size: 13, color: hl, font: hf, bold: true }]);
+  sb.text(tx, 3.0, tw, 1.2, [{ text: clip(s.content || '', 230), size: 12, color: '#FFFFFF', font: bf }]);
+  const ms = (s.metrics || []).slice(0, 3);
+  if (ms.length) {
+    ms.forEach((m, i) => {
+      const w = tw / ms.length;
+      sb.rect(tx + i * w, 4.4, w - 0.25, 0.015, { fill: '#FFFFFF', fillAlpha: 0.4 });
+      sb.text(tx + i * w, 4.48, w - 0.25, 1.1, [
+        { text: clip(m.value, 12), size: 26, color: '#FFFFFF', font: hf, bold: true, spaceAfter: 0 },
+        { text: clip(m.label, 30), size: 9, color: '#FFFFFF', font: bf },
+      ]);
+    });
+  } else if ((s.columns || []).length >= 2) {
+    (s.columns || []).slice(0, 2).forEach((c, i) => {
+      const w = tw / 2;
+      sb.text(tx + i * w, 4.35, w - 0.2, 1.6, [
+        { text: clip(c.heading, 24), size: 13, color: hl, font: hf, bold: true, spaceAfter: 4 },
+        ...c.points.slice(0, 4).map((p) => ({ text: `• ${clip(p, 50)}`, size: 10, color: '#FFFFFF', font: bf, spaceAfter: 2 })),
+      ], { fill: deep, inset: 0.12 });
+    });
+  } else {
+    sb.text(
+      tx,
+      4.3,
+      tw,
+      1.9,
+      (s.bulletPoints || []).slice(0, 4).map((b, i) => ({
+        text: '',
+        size: 11,
+        color: '#FFFFFF',
+        font: bf,
+        spaceAfter: 5,
+        runs: [{ text: `${b.tag || String(i + 1).padStart(2, '0')}   `, color: hl, bold: true }, { text: clip(b.title, 40), bold: true }, { text: b.desc ? ` — ${clip(b.desc, 80)}` : '' }],
+      }))
+    );
+  }
+}
+
+function buildSlide(no: number, s: Slide, t: T, img: SlideImage | null, style: string = 'classic', total = 1, deck?: PresentationDeck, logo: SlideImage | null = null) {
   const sb = new SlideBuilder(no);
+  if (style === 'morph' && deck) {
+    layoutMorph(sb, t, s, img, no - 1, deck, logo);
+    return sb;
+  }
   if (style === 'cinematic' || style === 'showcase') {
     if (style === 'cinematic') layoutCinematic(sb, t, s, img, no - 1);
     else layoutShowcase(sb, t, s, img, no - 1, total);
@@ -832,7 +970,7 @@ function notesXml(text: string) {
 const NOTES_MASTER = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:notesMaster ${NS_P}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image Placeholder 1"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg" idx="2"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="381000" y="685800"/><a:ext cx="6096000" cy="3429000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" sz="quarter" idx="3"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="685800" y="4343400"/><a:ext cx="5486400" cy="4114800"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp></p:spTree></p:cSld>${CLR_MAP}</p:notesMaster>`;
 
-export async function buildPptx(deck: PresentationDeck, theme: ThemeConfig, images: (SlideImage | null)[]): Promise<Buffer> {
+export async function buildPptx(deck: PresentationDeck, theme: ThemeConfig, images: (SlideImage | null)[], logo: SlideImage | null = null): Promise<Buffer> {
   const t = getResolved(theme);
   const slides = deck.slides || [];
   const files: { name: string; data: Buffer | string }[] = [];
@@ -854,10 +992,10 @@ export async function buildPptx(deck: PresentationDeck, theme: ThemeConfig, imag
   slides.forEach((s, i) => {
     const no = i + 1;
     const style = deck.style || 'classic';
-    const sb = buildSlide(no, s, t, s.visualMode === '3d-model' ? null : images[i] || null, style, slides.length);
+    const sb = buildSlide(no, s, t, s.visualMode === '3d-model' ? null : images[i] || null, style, slides.length, deck, logo);
     // Styled decks get Morph between slides (not on the first slide)
     const transition = style !== 'classic' && no > 1 ? MORPH_TRANSITION : '';
-    files.push({ name: `ppt/slides/slide${no}.xml`, data: sb.xml(style === 'cinematic' ? '<a:solidFill><a:srgbClr val="000000"/></a:solidFill>' : bgXml, transition) });
+    files.push({ name: `ppt/slides/slide${no}.xml`, data: sb.xml(style === 'cinematic' ? '<a:solidFill><a:srgbClr val="000000"/></a:solidFill>' : style === 'morph' ? `<a:solidFill>${color(t.isDark ? '#F3F5F8' : t.bg)}</a:solidFill>` : bgXml, transition) });
     files.push({
       name: `ppt/slides/_rels/slide${no}.xml.rels`,
       data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

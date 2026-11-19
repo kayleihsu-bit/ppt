@@ -3,7 +3,8 @@
 // All sizes use container units (cqw), so the slide looks identical at any size.
 import React from 'react';
 import { motion } from 'motion/react';
-import type { Slide, ThemeConfig, DeckStyle } from '../types/presentation';
+import type { Slide, ThemeConfig, DeckStyle, PresentationDeck } from '../types/presentation';
+import { MorphSlide } from './MorphSlide';
 import { getResolved, luminance } from '../data/themes';
 import { getStockImageForSlide } from '../utils/stockImages';
 
@@ -18,6 +19,8 @@ interface StyledSlideProps {
   /** Editor only: lets the user click a text block and type. */
   onUpdate?: (patch: Partial<Slide>) => void;
   deckTitle?: string;
+  /** Whole deck (Morph style needs the other slides for its tabs, and the brand logo). */
+  deck?: Pick<PresentationDeck, 'slides' | 'brand' | 'title'>;
 }
 
 const cq = (n: number) => `${n}cqw`;
@@ -53,7 +56,15 @@ function readableOnDark(hex: string): string {
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
 }
 
-export const StyledSlide: React.FC<StyledSlideProps> = ({ slide, index, total, theme, style, animate = false, onUpdate, deckTitle }) => {
+export const StyledSlide: React.FC<StyledSlideProps> = (props) => {
+  if (props.style === 'morph') {
+    const { slide, index, total, theme, animate, onUpdate, deck } = props;
+    return <MorphSlide slide={slide} index={index} total={total} theme={theme} deck={deck} animate={animate} onUpdate={onUpdate} />;
+  }
+  return <StyledSlideInner {...props} />;
+};
+
+const StyledSlideInner: React.FC<StyledSlideProps> = ({ slide, index, total, theme, style, animate = false, onUpdate, deckTitle }) => {
   const t = getResolved(theme);
   const img =
     slide.imageUrl ||

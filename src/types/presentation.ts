@@ -27,13 +27,28 @@ export type SlideKind =
   | 'statement';
 
 /** Overall look of a deck. Classic = the original layouts; the others redraw every slide. */
-export type DeckStyle = 'classic' | 'cinematic' | 'showcase';
+export type DeckStyle = 'classic' | 'cinematic' | 'showcase' | 'morph';
 
 export const DECK_STYLES: { id: DeckStyle; label: string; desc: string }[] = [
   { id: 'classic', label: 'Classic', desc: 'Clean cards, charts and photos' },
   { id: 'cinematic', label: 'Cinematic', desc: 'Full-screen photos, big type, movie-style motion' },
   { id: 'showcase', label: 'Showcase', desc: 'Product-website look: bold headline, colour panel' },
+  { id: 'morph', label: 'Morph', desc: 'Logo intro, flying contents tabs, pinned photos' },
 ];
+
+/** Icons the AI can pick when the topic has no real logo (names match lucide-react icons). */
+export const BRAND_ICONS = [
+  'Coffee', 'Leaf', 'Globe', 'Rocket', 'Heart', 'Brain', 'Car', 'Plane', 'Cpu', 'Music', 'BookOpen', 'Briefcase',
+  'Camera', 'ShoppingBag', 'Utensils', 'Dumbbell', 'Landmark', 'Sun', 'Droplets', 'Building2', 'GraduationCap',
+  'Palette', 'Ship', 'Zap', 'Sparkles', 'Shield', 'TrendingUp', 'Users', 'Stethoscope', 'Trees',
+] as const;
+
+/** The deck's "logo": a real brand logo image when the topic is a company, otherwise an icon. */
+export interface DeckBrand {
+  name: string;
+  logoUrl?: string;
+  icon?: string;
+}
 
 export interface SlideColumn {
   heading: string;
@@ -185,6 +200,7 @@ export interface PresentationDeck {
   subtitle: string;
   theme: string;
   style?: DeckStyle;
+  brand?: DeckBrand;
   designSystem?: PresentationDesignSystem;
   requirements?: PromptRequirements;
   slides: Slide[];

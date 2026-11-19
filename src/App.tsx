@@ -477,6 +477,7 @@ export default function App() {
               theme={activeTheme}
               deckStyle={deck.style}
               deckTitle={deck.title}
+              deckBrand={deck.brand}
             />
 
             {/* Central Slide Editor & 3D Stage */}

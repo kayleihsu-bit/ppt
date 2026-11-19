@@ -27,6 +27,28 @@ const StylePreview: React.FC<{ id: DeckStyle }> = ({ id }) => {
         </div>
       </div>
     );
+  if (id === 'morph')
+    return (
+      <div className="relative aspect-[16/7] bg-slate-50 overflow-hidden">
+        <div className="absolute left-0 top-[22%] flex flex-col gap-[3px]">
+          <div className="w-2 h-4 rounded-r bg-sky-800" />
+          <div className="w-1.5 h-4 rounded-r bg-sky-400" />
+          <div className="w-1.5 h-4 rounded-r bg-sky-300" />
+        </div>
+        <div className="absolute left-[8%] right-[6%] top-[24%] bottom-[8%] rounded bg-gradient-to-r from-sky-800 to-sky-500" />
+        <div className="absolute left-[13%] top-[32%] w-[24%] h-[52%] bg-white p-[2px] pb-[6px] -rotate-3 shadow">
+          <div className="w-full h-full bg-gradient-to-br from-amber-200 to-sky-300" />
+          <div className="absolute -right-1 -top-1 w-2 h-2 rounded-full bg-red-600" />
+        </div>
+        <div className="absolute left-[44%] top-[38%] text-[8px] font-extrabold text-yellow-300 leading-tight">LOREM IPSUM</div>
+        <div className="absolute left-[44%] top-[55%] w-[38%] h-[3px] rounded bg-white/60" />
+        <div className="absolute left-[44%] top-[64%] w-[30%] h-[3px] rounded bg-white/40" />
+        <div className="absolute right-[6%] top-[6%] flex items-center">
+          <div className="w-3.5 h-3.5 rounded-full bg-white ring-2 ring-sky-300 z-10" />
+          <div className="h-2.5 w-10 -ml-1 rounded-r bg-sky-500" />
+        </div>
+      </div>
+    );
   if (id === 'showcase')
     return (
       <div className="relative aspect-[16/7] bg-stone-100 overflow-hidden">
@@ -208,6 +230,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
         subtitle: data.subtitle || 'Executive Presentation Deck',
         theme: data.theme || themeId,
         style: data.style || deckStyle,
+        brand: data.brand,
         designSystem: data.designSystem,
         requirements: data.requirements,
         slides: data.slides,
@@ -362,7 +385,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
           {/* Slide style */}
           <div className="space-y-1.5">
             <div className="text-[10px] uppercase tracking-wider text-stone-400 font-semibold">Style</div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {DECK_STYLES.map((st) => (
                 <button
                   key={st.id}

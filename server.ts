@@ -6,7 +6,7 @@ import { GoogleGenAI } from '@google/genai';
 import { getStockImageForSlide } from './src/utils/stockImages.ts';
 import { analyzePrompt, planDeck, writeSlides, normaliseSlides, buildChecks } from './server/deckPipeline.ts';
 import { getTheme, getResolved, THEME_MAP } from './src/data/themes.ts';
-import { searchImages, resolveDeckImages } from './server/imageSearch.ts';
+import { searchImages, resolveDeckImages, findLogo } from './server/imageSearch.ts';
 import { buildPptx, fetchSlideImage } from './server/pptx.ts';
 
 dotenv.config();
@@ -94,7 +94,7 @@ async function askGeminiJson(prompt: string, validate: (data: any) => boolean, t
 // API: Generate Deck with Gemini AI
 app.post('/api/generate-deck', async (req, res) => {
   const { topic, tone, themeId, slideCount, audience = 'General audience', autoTheme, style: rawStyle } = req.body || {};
-  const style: 'classic' | 'cinematic' | 'showcase' = rawStyle === 'cinematic' || rawStyle === 'showcase' ? rawStyle : 'classic';
+  const style: 'classic' | 'cinematic' | 'showcase' | 'morph' = ['cinematic', 'showcase', 'morph'].includes(rawStyle) ? rawStyle : 'classic';
 
   if (!topic || typeof topic !== 'string' || !topic.trim()) {
     return res.status(400).json({ error: 'A prompt topic is required to generate a presentation.' });
@@ -119,8 +119,12 @@ app.post('/api/generate-deck', async (req, res) => {
     const raw = await writeSlides(askGeminiJson, requirements, blueprint, userPrompt, theme.name, style);
     const slides: any[] = normaliseSlides(raw, requirements, blueprint, theme.layoutSequence as string[]);
 
-    // Live stock photos for every slide (unique per deck)
-    const photos = await resolveDeckImages(slides, requirements.topic);
+    // Live stock photos for every slide (unique per deck), and the brand's real logo in parallel
+    const [photos, logo] = await Promise.all([
+      resolveDeckImages(slides, requirements.topic),
+      blueprint.brand.isBrand ? findLogo(blueprint.brand.name, blueprint.brand.domain).catch(() => null) : Promise.resolve(null),
+    ]);
+    const brand = { name: blueprint.brand.name, icon: blueprint.brand.icon, ...(logo ? { logoUrl: logo.url } : {}) };
     slides.forEach((s: any, i) => {
       const p = photos[i];
       s.imageUrl = p.url;
@@ -138,6 +142,7 @@ app.post('/api/generate-deck', async (req, res) => {
       subtitle: requirements.deckSubtitle || `${requirements.slideCount}-slide presentation`,
       theme: theme.id,
       style,
+      brand,
       designSystem: {
         name: theme.name,
         palette: { primary: theme.textColor, secondary: theme.muted, accent: theme.accent, surface: theme.surface, text: theme.textColor },
@@ -202,7 +207,8 @@ app.post('/api/export-pptx', async (req, res) => {
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
 
-    const buffer = await buildPptx(deck, theme, images);
+    const logo = deck.brand?.logoUrl ? await fetchSlideImage(deck.brand.logoUrl) : null;
+    const buffer = await buildPptx(deck, theme, images, logo);
     const safeName = String(deck.title || 'presentation').replace(/[^a-zA-Z0-9 _-]/g, '').trim().replace(/\s+/g, '_').slice(0, 60) || 'presentation';
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
     res.setHeader('Content-Disposition', `attachment; filename="${safeName}.pptx"`);
