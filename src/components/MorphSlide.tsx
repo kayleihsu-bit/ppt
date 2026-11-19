@@ -51,6 +51,7 @@ export const MorphSlide: React.FC<Props> = ({ slide, index, total, theme, deck, 
   const head: React.CSSProperties = { fontFamily: "'Montserrat', 'Poppins', sans-serif", fontWeight: 700, letterSpacing: '0.01em' };
   const body: React.CSSProperties = { fontFamily: t.bodyFont };
 
+  const [logoFailed, setLogoFailed] = React.useState(false);
   const slides = deck?.slides || [slide];
   const brand = deck?.brand;
   const { agenda, closing, content } = morphRoles(slides);
@@ -61,9 +62,12 @@ export const MorphSlide: React.FC<Props> = ({ slide, index, total, theme, deck, 
   const start = Math.max(0, Math.min(sections.length - 6, curPos - 2));
   const tabs = sections.slice(start, start + 6);
 
-  const img =
-    slide.imageUrl ||
-    getStockImageForSlide(slide.title, slide.eyebrow, slide.content || slide.subtitle, index, undefined, slide.imageSearchQuery, slide.visualSubject).url;
+  const backup = getStockImageForSlide(slide.title, slide.eyebrow, slide.content || slide.subtitle, index, undefined, slide.imageSearchQuery, slide.visualSubject).url;
+  const img = slide.imageUrl || backup;
+  // If an online photo fails to load, swap in a library photo instead of leaving a gap
+  const onImgError = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    if (e.currentTarget.src !== backup) e.currentTarget.src = backup;
+  };
 
   // Shared objects only morph in the presenter
   const lid = (id: string) => (animate ? id : undefined);
@@ -78,8 +82,8 @@ export const MorphSlide: React.FC<Props> = ({ slide, index, total, theme, deck, 
         className="rounded-full flex items-center justify-center overflow-hidden shrink-0"
         style={{ width: cq(size), height: cq(size), background: '#fff', boxShadow: `0 0 0 ${cq(size * 0.07)} ${accent}33, 0 0.4cqw 1.2cqw rgba(0,0,0,0.18)` }}
       >
-        {brand?.logoUrl ? (
-          <img src={brand.logoUrl} alt="" className="object-contain" style={{ width: '64%', height: '64%' }} />
+        {brand?.logoUrl && !logoFailed ? (
+          <img src={brand.logoUrl} alt="" className="object-contain" style={{ width: '64%', height: '64%' }} onError={() => setLogoFailed(true)} />
         ) : IconCmp ? (
           <IconCmp style={{ width: '52%', height: '52%', color: accent }} strokeWidth={2.2} />
         ) : (
@@ -145,12 +149,12 @@ export const MorphSlide: React.FC<Props> = ({ slide, index, total, theme, deck, 
         {/* Photo on the left */}
         <motion.div
           className="absolute top-0 bottom-0 left-0 overflow-hidden"
-          style={{ width: '40%', clipPath: 'polygon(0 0, 100% 0, 78% 100%, 0 100%)' }}
+          style={{ width: '40%', clipPath: 'polygon(0 0, 100% 0, 78% 100%, 0 100%)', background: deep }}
           initial={init({ x: '-100%' })}
           animate={{ x: 0 }}
           transition={{ duration: 1, delay: animate ? 1.9 : 0, ease: EASE }}
         >
-          <img src={img} alt="" className="w-full h-full object-cover" />
+          <img src={img} alt="" className="w-full h-full object-cover" onError={onImgError} />
         </motion.div>
         {/* Title */}
         <div className="absolute text-right" style={{ right: '7%', top: '30%', width: '48%' }}>
@@ -327,7 +331,7 @@ export const MorphSlide: React.FC<Props> = ({ slide, index, total, theme, deck, 
         transition={{ duration: 0.9, delay: animate ? 0.35 : 0, ease: EASE }}
       >
         <div className="overflow-hidden" style={{ aspectRatio: '4 / 3.4' }}>
-          <img src={img} alt="" className="w-full h-full object-cover" />
+          <img src={img} alt="" className="w-full h-full object-cover" onError={onImgError} />
         </div>
         <div className="absolute italic truncate" style={{ left: cq(1), right: cq(1), bottom: cq(0.7), ...body, color: '#555', fontSize: cq(0.9) }}>
           Fig. {String(pos + 1).padStart(2, '0')} · {strip(slide.imageCaption || slide.imageKeyword || slide.title).slice(0, 40)}

@@ -275,16 +275,19 @@ export async function findLogo(name: string, domain?: string | null): Promise<{ 
       const data = await fetchJson(`https://commons.wikimedia.org/w/api.php?${params}`, {}, 6000);
       const words = clean.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 1);
       const pages = (Object.values(data?.query?.pages || {}) as any[]).sort((a, b) => (a.index || 0) - (b.index || 0));
-      const hit = pages.find((p) => {
-        const title = String(p.title || '').toLowerCase();
-        const info = p.imageinfo?.[0];
-        return (
-          info &&
-          /logo/.test(title) &&
-          words.every((w) => title.includes(w)) &&
-          /image\/(svg\+xml|png)/.test(info.mime || '')
-        );
-      });
+      // Prefer the official logo file: an SVG whose name is little more than "<brand> logo"
+      const scored = pages
+        .map((p) => {
+          const title = String(p.title || '').toLowerCase().replace(/^file:/, '').replace(/\.\w+$/, '');
+          const info = p.imageinfo?.[0];
+          if (!info || !/logo/.test(title) || !words.every((w) => title.includes(w)) || !/image\/(svg\+xml|png)/.test(info.mime || '')) return null;
+          const extra = title.replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w && w !== 'logo' && !words.includes(w) && !/^(s|the|official)$/.test(w)).length;
+          const bad = /(sign|store|restaurant|building|photo|truck|cup|bag|wrapper|menu|old|former|historic|vintage|parody)/.test(title) ? 5 : 0;
+          return { p, score: (info.mime === 'image/svg+xml' ? 2 : 0) - extra - bad };
+        })
+        .filter(Boolean)
+        .sort((a: any, b: any) => b.score - a.score) as { p: any; score: number }[];
+      const hit = scored[0] && scored[0].score >= -1 ? scored[0].p : null;
       const info = hit?.imageinfo?.[0];
       if (info) return { url: info.thumburl || info.url, source: 'Wikimedia Commons' };
     } catch {

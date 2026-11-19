@@ -66,9 +66,11 @@ export const StyledSlide: React.FC<StyledSlideProps> = (props) => {
 
 const StyledSlideInner: React.FC<StyledSlideProps> = ({ slide, index, total, theme, style, animate = false, onUpdate, deckTitle }) => {
   const t = getResolved(theme);
-  const img =
-    slide.imageUrl ||
-    getStockImageForSlide(slide.title, slide.eyebrow, slide.content || slide.subtitle, index, undefined, slide.imageSearchQuery, slide.visualSubject).url;
+  const backup = getStockImageForSlide(slide.title, slide.eyebrow, slide.content || slide.subtitle, index, undefined, slide.imageSearchQuery, slide.visualSubject).url;
+  const img = slide.imageUrl || backup;
+  const onImgError = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    if (e.currentTarget.src !== backup) e.currentTarget.src = backup;
+  };
 
   // ---- animation helpers -------------------------------------------------
   const init = animate ? 'hidden' : false;
@@ -159,7 +161,7 @@ const StyledSlideInner: React.FC<StyledSlideProps> = ({ slide, index, total, the
 
     const Photo = (
       <div className="absolute inset-0 overflow-hidden">
-        <motion.img src={img} alt="" className="absolute inset-0 w-full h-full object-cover" {...kenBurns} />
+        <motion.img src={img} alt="" onError={onImgError} className="absolute inset-0 w-full h-full object-cover" {...kenBurns} />
         <div
           className="absolute inset-0"
           style={{
@@ -443,7 +445,7 @@ const StyledSlideInner: React.FC<StyledSlideProps> = ({ slide, index, total, the
       animate={{ opacity: 1, x: 0, rotate: -2, scale: 1 }}
       transition={{ duration: 1.1, delay, ease: [0.22, 1, 0.36, 1] }}
     >
-      <img src={img} alt="" className="w-full h-full object-cover" />
+      <img src={img} alt="" onError={onImgError} className="w-full h-full object-cover" />
     </motion.div>
   );
 
@@ -455,7 +457,7 @@ const StyledSlideInner: React.FC<StyledSlideProps> = ({ slide, index, total, the
     inner = (
       <>
         <div className="absolute inset-0 overflow-hidden">
-          <motion.img src={img} alt="" className="absolute inset-0 w-full h-full object-cover" {...kenBurns} />
+          <motion.img src={img} alt="" onError={onImgError} className="absolute inset-0 w-full h-full object-cover" {...kenBurns} />
           <div className="absolute inset-0" style={{ background: 'rgba(0,0,0,0.25)' }} />
         </div>
         {spread ? (
