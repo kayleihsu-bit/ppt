@@ -19,6 +19,24 @@ export interface LocalPromptAnalysis {
   mustInclude: string[]; // other explicit "include X" requests
   topic: string; // best guess at the subject
   formats: FormatRequest[]; // slide formats the user explicitly asked for
+  talkMinutes: number | null; // "7-10 minute presentation" -> 8.5
+}
+
+/** "7-10 minutes", "a 10 minute talk", "5 min presentation" -> minutes (average of a range). */
+export function detectTalkMinutes(text: string): number | null {
+  const range = text.match(/\b(\d{1,2})\s*(?:-|–|to)\s*(\d{1,2})\s*(?:min|mins|minute|minutes)\b/i);
+  if (range) {
+    const a = +range[1], b = +range[2];
+    if (a > 0 && b >= a && b <= 90) return (a + b) / 2;
+  }
+  const one = text.match(/\b(\d{1,2})[\s-]*(?:min|mins|minute|minutes)\b/i);
+  if (one && +one[1] > 0 && +one[1] <= 90) return +one[1];
+  return null;
+}
+
+/** About one slide per minute, plus a cover. */
+export function slidesForMinutes(minutes: number): number {
+  return Math.max(3, Math.min(MAX_SLIDES, Math.round(minutes * 0.9) + 1));
 }
 
 export const SLIDE_KINDS: SlideKind[] = ['hero', 'story', 'pillars', 'metrics', 'timeline', 'quote', 'comparison', 'grid', 'statement'];
@@ -267,6 +285,7 @@ export function analyzePromptLocally(prompt: string): LocalPromptAnalysis {
     mustInclude: detectMustInclude(text),
     topic: detectTopic(text),
     formats: detectFormats(text),
+    talkMinutes: detectTalkMinutes(text),
   };
 }
 

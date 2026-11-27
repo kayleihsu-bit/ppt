@@ -5,6 +5,7 @@ import {
   buildSlidePlan,
   buildFormatPlan,
   clampSlides,
+  slidesForMinutes,
   sameHeading,
   classifyKind,
   MAX_SLIDES,
@@ -57,7 +58,7 @@ export interface DeckRequirements {
   tone: string;
   colourHint: string;
   slideCount: number;
-  slideCountSource: 'prompt' | 'selector' | 'default';
+  slideCountSource: 'prompt' | 'selector' | 'talk' | 'default';
   headings: string[];
   mustInclude: string[];
   plan: (string | null)[];
@@ -66,9 +67,22 @@ export interface DeckRequirements {
   /** Formats the user asked for without saying which slide ("a comparison slide"). */
   unplaced: FormatRequest[];
   formatRequests: FormatRequest[];
+  /** Assignment rubric criteria the deck must cover (Rubric mode). */
+  rubricCriteria: string[];
+  /** Target talk length in minutes (time-based decks). */
+  talkMinutes: number | null;
+  /** Group mode: presenters in order. */
+  presenters: string[];
 }
 
-export async function analyzePrompt(ask: AskJson, userPrompt: string, selectorCount: number | null, fallbackAudience: string): Promise<DeckRequirements> {
+/** Extras from the prompt screen: rubric, talk length, group members. */
+export interface DeckExtras {
+  rubric?: string;
+  talkMinutes?: number | null;
+  presenters?: string[];
+}
+
+export async function analyzePrompt(ask: AskJson, userPrompt: string, selectorCount: number | null, fallbackAudience: string, extras: DeckExtras = {}): Promise<DeckRequirements> {
   const local = analyzePromptLocally(userPrompt);
 
   let gem: any = {};
@@ -76,7 +90,7 @@ export async function analyzePrompt(ask: AskJson, userPrompt: string, selectorCo
     gem = await ask(
       `You read presentation requests and extract the user's EXACT requirements. Do not invent requirements.
 USER REQUEST: """${userPrompt}"""
-
+${extras.rubric ? `ASSIGNMENT INSTRUCTIONS / MARKING RUBRIC (from the user's course): """${extras.rubric.slice(0, 6000)}"""\n` : ''}
 Slide formats available: ${SLIDE_KINDS.map((k) => `"${k}" = ${KIND_LABELS[k]}`).join('; ')}.
 
 Return JSON:
@@ -90,7 +104,8 @@ Return JSON:
   "slideCount": number or null (ONLY if the user stated how many slides/pages),
   "explicitHeadings": ["only slide headings/titles/sections the user explicitly listed, copied word-for-word, in order; [] if none"],
   "formatRequests": [{ "slide": number or null (only if the user said which slide), "format": one of the formats above, "about": "what that slide is about, if said" }],
-  "mustInclude": ["other specific things the user said must be included (e.g. 'pricing', 'sources'); [] if none"]
+  "mustInclude": ["other specific things the user said must be included (e.g. 'pricing', 'sources'); [] if none"]${extras.rubric ? `,
+  "rubricCriteria": ["each thing the rubric/instructions require the presentation to do or contain, as a short checklist item (max 12 words each, max 10 items), e.g. 'State a clear thesis', 'Cite at least 3 sources in APA'"]` : ''}
 }
 "formatRequests" lists ONLY slide types the user explicitly asked for (e.g. "a slide comparing X and Y" -> comparison, "slide 3 should be a timeline" -> timeline, "a SWOT slide" -> grid). [] if none.`,
       (d) => d && typeof d === 'object',
@@ -120,6 +135,10 @@ Return JSON:
   } else if (selectorCount) {
     slideCount = clampSlides(selectorCount);
     slideCountSource = 'selector';
+  } else if (extras.talkMinutes || local.talkMinutes) {
+    // "a 7-10 minute presentation": about one slide per minute
+    slideCount = slidesForMinutes(Number(extras.talkMinutes || local.talkMinutes));
+    slideCountSource = 'talk';
   } else if (headings.length) {
     slideCount = headings.length;
     slideCountSource = 'prompt';
@@ -183,6 +202,9 @@ Return JSON:
     kinds,
     unplaced,
     formatRequests,
+    rubricCriteria: extras.rubric && Array.isArray(gem.rubricCriteria) ? gem.rubricCriteria.map((c: any) => String(c).trim().slice(0, 120)).filter(Boolean).slice(0, 10) : [],
+    talkMinutes: Number(extras.talkMinutes) > 0 ? Number(extras.talkMinutes) : local.talkMinutes,
+    presenters: (extras.presenters || []).map((p) => String(p).trim().slice(0, 40)).filter(Boolean).slice(0, 8),
   };
 }
 
@@ -190,6 +212,8 @@ Return JSON:
 // STEP 2: Plan the whole deck first (one call), so every slide has its own job
 // ---------------------------------------------------------------------------
 export interface BlueprintSlide {
+  /** Rubric criteria this slide must satisfy. */
+  rubric?: string[];
   title: string | null; // null = writer chooses
   kind: SlideKind;
   angle: string; // the one thing this slide says that no other slide says
@@ -202,6 +226,8 @@ export interface Blueprint {
   /** Real brand behind the topic (for its logo), and an icon to use when there is none. */
   brand: { name: string; domain: string | null; icon: string; isBrand: boolean };
   slides: BlueprintSlide[];
+  /** Which slide covers each rubric criterion. */
+  rubricMap: { criterion: string; slide: number }[];
 }
 
 const VARIETY: SlideKind[] = ['story', 'pillars', 'metrics', 'comparison', 'timeline', 'grid', 'statement', 'story', 'quote'];
@@ -257,8 +283,10 @@ PLANNING RULES:
 7. "imageSearchQuery": 2-5 plain words for a stock photo that shows THIS slide's subject (e.g. "barista pouring espresso shot").
 ${pickTheme ? `8. "themeId": pick the ONE theme whose colours and mood best match the topic${req.colourHint ? ` and the user's look ("${req.colourHint}")` : ''} (think about the subject's REAL colours: coffee -> warm browns/cream, ocean -> blues, forest/nature -> greens, tech -> dark neon, luxury -> black & gold, kids -> playful, history/school -> academic; never pink for a topic that isn't pink). Themes: ${themeMenu(style)}\n` : ''}
 BRAND: if the topic is about a specific company, product, organisation, school, team or country, give its exact name and official website domain (e.g. {"name": "McDonald's", "domain": "mcdonalds.com", "isBrand": true}); otherwise {"name": "<short topic name>", "domain": null, "isBrand": false}. Also pick "icon" from: ${BRAND_ICONS.join(', ')} — the one that best represents the topic.
-Respond ONLY with JSON:
-{ ${pickTheme ? '"themeId": "...", ' : ''}"brand": { "name": "...", "domain": "... or null", "isBrand": true, "icon": "..." }, "slides": [ { "title": "...", "kind": "...", "angle": "...", "imageSearchQuery": "..." } ] }`,
+${req.rubricCriteria.length ? `ASSIGNMENT RUBRIC — the user is graded on these, so EVERY criterion must be clearly covered by at least one slide (plan a slide for it if needed):
+${req.rubricCriteria.map((c, k) => `  R${k + 1}. ${c}`).join('\n')}
+Return "rubricMap": [{ "criterion": <number, e.g. 1 for R1>, "slide": <slide number> }] covering every criterion.\n` : ''}Respond ONLY with JSON:
+{ ${pickTheme ? '"themeId": "...", ' : ''}"brand": { "name": "...", "domain": "... or null", "isBrand": true, "icon": "..." },${req.rubricCriteria.length ? ' "rubricMap": [ { "criterion": 1, "slide": 3 } ],' : ''} "slides": [ { "title": "...", "kind": "...", "angle": "...", "imageSearchQuery": "..." } ] }`,
       (d) => d && Array.isArray(d.slides) && d.slides.length > 0,
       0.8
     );
@@ -320,7 +348,29 @@ Respond ONLY with JSON:
     icon,
     isBrand: b.isBrand === true,
   };
-  return { themeId, brand, slides };
+  // Rubric: every criterion gets a slide. Use the planner's map, else the best word match, else spread them out.
+  const rubricMap: { criterion: string; slide: number }[] = [];
+  req.rubricCriteria.forEach((criterion, k) => {
+    const fromModel = Array.isArray(data?.rubricMap)
+      ? data.rubricMap.filter((m: any) => Number(m?.criterion) === k + 1).map((m: any) => Number(m.slide)).filter((x: number) => x >= 1 && x <= n)
+      : [];
+    let slideNo = fromModel[0];
+    if (!slideNo) {
+      const words = criterion.toLowerCase().split(/\W+/).filter((w) => w.length > 3);
+      let best = -1, bestScore = 0;
+      slides.forEach((sl, i) => {
+        const text = `${sl.title || ''} ${sl.angle}`.toLowerCase();
+        const score = words.filter((w) => text.includes(w)).length;
+        if (score > bestScore) (best = i), (bestScore = score);
+      });
+      slideNo = best >= 0 ? best + 1 : Math.min(n, 2 + (k % Math.max(1, n - 2)));
+    }
+    rubricMap.push({ criterion, slide: slideNo });
+    const sl = slides[slideNo - 1];
+    sl.rubric = [...(sl.rubric || []), criterion];
+  });
+
+  return { themeId, brand, slides, rubricMap };
 }
 
 // ---------------------------------------------------------------------------
@@ -343,6 +393,21 @@ const BANNED = [
   'ever-evolving', 'cutting-edge', 'seamless', 'robust', 'paradigm', 'revolutionize', 'key point', 'in conclusion', 'tapestry', 'elevate',
 ];
 
+/** Group mode: split the deck into even, back-to-back parts (the first presenter opens). */
+export function presenterFor(index: number, total: number, names: string[]) {
+  const m = Math.min(names.length, total);
+  const base = Math.floor(total / m), extra = total % m;
+  let start = 0;
+  for (let p = 0; p < m; p++) {
+    const size = base + (p < extra ? 1 : 0);
+    if (index < start + size) {
+      return { name: names[p], first: index === 0, handoffTo: index === start + size - 1 && p < m - 1 ? names[p + 1] : null };
+    }
+    start += size;
+  }
+  return { name: names[m - 1], first: false, handoffTo: null };
+}
+
 function chunkPrompt(req: DeckRequirements, bp: Blueprint, userPrompt: string, start: number, end: number, themeName: string, style: DeckStyle): string {
   const outline = bp.slides
     .map((s, i) => `  ${i + 1}. [${s.kind}] ${s.title ? `"${s.title}"` : '(title: you choose)'}${s.angle ? ` — ${s.angle}` : ''}`)
@@ -350,8 +415,13 @@ function chunkPrompt(req: DeckRequirements, bp: Blueprint, userPrompt: string, s
   const wanted = bp.slides.slice(start, end).map((s, k) => {
     const n = start + k + 1;
     const titleRule = req.plan[start + k] ? `title MUST be exactly "${req.plan[start + k]}"` : s.title ? `title: "${s.title}" (you may sharpen it)` : 'you choose a punchy, specific title';
-    return `- Slide ${n}: format "${s.kind}"; ${titleRule}.\n    Point to make: ${s.angle || 'extend the story logically'}\n    Format rules: ${KIND_RULES[s.kind]}`;
+    const presenter = req.presenters.length ? presenterFor(start + k, req.slideCount, req.presenters) : null;
+    return `- Slide ${n}: format "${s.kind}"; ${titleRule}.\n    Point to make: ${s.angle || 'extend the story logically'}\n    Format rules: ${KIND_RULES[s.kind]}${
+      s.rubric?.length ? `\n    MUST clearly satisfy these marking criteria: ${s.rubric.join('; ')}` : ''
+    }${presenter ? `\n    Presenter: ${presenter.name}${presenter.handoffTo ? ` (last slide of their part: end the notes by handing over to ${presenter.handoffTo})` : ''}${presenter.first ? ' (first slide of the talk: they briefly introduce the group)' : ''}` : ''}`;
   });
+  // Speaker notes sized to the talk length (people speak about 130 words a minute)
+  const notesWords = req.talkMinutes ? Math.max(25, Math.round((req.talkMinutes * 130) / req.slideCount)) : 0;
 
   return `You are an expert presentation writer creating slides for a ${req.slideCount}-slide deck.
 
@@ -376,7 +446,7 @@ ${STYLE_RULES[style].write ? `${STYLE_RULES[style].write}
 4. Never use these words/phrases: ${BANNED.join(', ')}.
 5. Never present invented numbers as exact facts; add "est." to the trend for estimates.
 6. Only fill the fields the slide's format needs; leave the others empty ([] or "").
-7. "speakerNotes": 2-4 natural sentences the presenter can say out loud, adding something NOT already on the slide.
+7. "speakerNotes": ${notesWords ? `about ${notesWords} words per slide (the whole talk must last about ${req.talkMinutes} minutes, ~${Math.round((notesWords / 130) * 60)} seconds per slide)` : '2-4 natural sentences'} the presenter can say out loud, adding something NOT already on the slide.${req.presenters.length ? ' Write them in the first person for that slide\'s presenter.' : ''}
 8. "imageSearchQuery": 2-5 plain words a stock photo site would understand, showing THIS slide's subject.
 
 Respond ONLY with JSON:
@@ -551,13 +621,14 @@ export function normaliseSlides(raw: any[], req: DeckRequirements, bp: Blueprint
         exploded: 0,
       },
       speakerNotes: String(s.speakerNotes || ''),
+      ...(req.presenters.length ? { presenter: presenterFor(idx, raw.length, req.presenters).name } : {}),
       transition: VALID_TRANSITIONS[idx % VALID_TRANSITIONS.length],
       visualMode,
     };
   });
 }
 
-export function buildChecks(req: DeckRequirements, slides: any[]) {
+export function buildChecks(req: DeckRequirements, slides: any[], bp?: Blueprint) {
   const checks: { label: string; passed: boolean }[] = [];
   checks.push({
     label: `${req.slideCount} slides${req.slideCountSource === 'prompt' ? ' (as requested)' : req.slideCountSource === 'selector' ? ' (from slide count setting)' : ''}`,
@@ -584,6 +655,21 @@ export function buildChecks(req: DeckRequirements, slides: any[]) {
     const words = item.toLowerCase().split(/\s+/).filter((w) => w.length > 3);
     const hit = words.length === 0 || words.filter((w) => deckText.includes(w)).length >= Math.ceil(words.length / 2);
     checks.push({ label: `Includes: ${item}`, passed: hit });
+  }
+  // Rubric mode: each marking criterion and the slide that covers it
+  for (const r of bp?.rubricMap || []) {
+    checks.push({ label: `Rubric: ${r.criterion} → slide ${r.slide}`, passed: r.slide >= 1 && r.slide <= slides.length });
+  }
+  // Time-based: speaker notes sized to the talk
+  if (req.talkMinutes) {
+    const words = slides.reduce((n, s) => n + String(s.speakerNotes || '').split(/\s+/).filter(Boolean).length, 0);
+    const minutes = words / 130;
+    checks.push({ label: `~${Number.isInteger(req.talkMinutes) ? req.talkMinutes : req.talkMinutes.toFixed(1)}-min talk: speaker notes ≈ ${minutes.toFixed(1)} min spoken`, passed: minutes >= req.talkMinutes * 0.6 && minutes <= req.talkMinutes * 1.5 });
+  }
+  // Group mode
+  if (req.presenters.length) {
+    const used = [...new Set(slides.map((s) => s.presenter).filter(Boolean))];
+    checks.push({ label: `Split between ${used.join(', ')}`, passed: used.length === Math.min(req.presenters.length, slides.length) });
   }
   const formatsUsed = new Set(slides.map((s) => s.kind)).size;
   checks.push({ label: `${formatsUsed} different slide formats used`, passed: slides.length < 4 || formatsUsed >= Math.min(4, slides.length - 1) });

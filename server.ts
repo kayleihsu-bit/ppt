@@ -118,7 +118,7 @@ async function askGeminiJson(prompt: string, validate: (data: any) => boolean, t
 
 // API: Generate Deck with Gemini AI
 app.post('/api/generate-deck', async (req, res) => {
-  const { topic, tone, themeId, slideCount, audience = 'General audience', autoTheme, style: rawStyle } = req.body || {};
+  const { topic, tone, themeId, slideCount, audience = 'General audience', autoTheme, style: rawStyle, rubric, talkMinutes, groupMembers, coverProfile, today } = req.body || {};
   const style: 'classic' | 'cinematic' | 'showcase' | 'morph' = ['cinematic', 'showcase', 'morph'].includes(rawStyle) ? rawStyle : 'classic';
 
   if (!topic || typeof topic !== 'string' || !topic.trim()) {
@@ -134,7 +134,18 @@ app.post('/api/generate-deck', async (req, res) => {
   const selector = slideCount === 'auto' || slideCount === undefined || slideCount === null ? null : Number(slideCount) || null;
 
   try {
-    const requirements = await analyzePrompt(askGeminiJson, userPrompt, selector, audience);
+    // Student tools from the prompt screen: rubric, talk length, group members
+    const presenters: string[] = (Array.isArray(groupMembers) ? groupMembers : String(groupMembers || '').split(/[,\n]/))
+      .map((n: any) => String(n).trim().slice(0, 40))
+      .filter(Boolean)
+      .slice(0, 8);
+    const minutes = Number(talkMinutes);
+    const extras = {
+      rubric: typeof rubric === 'string' && rubric.trim() ? rubric.trim().slice(0, 8000) : undefined,
+      talkMinutes: Number.isFinite(minutes) && minutes > 0 && minutes <= 90 ? minutes : null,
+      presenters,
+    };
+    const requirements = await analyzePrompt(askGeminiJson, userPrompt, selector, audience, extras);
     console.log(`[API] Plan: ${requirements.slideCount} slides (${requirements.slideCountSource}), headings: ${requirements.headings.length}, formats: ${requirements.formatRequests.map((f) => `${f.kind}@${f.slide ?? '?'}`).join(', ') || 'none'}`);
 
     const blueprint = await planDeck(askGeminiJson, requirements, userPrompt, pickTheme, style);
@@ -160,7 +171,20 @@ app.post('/api/generate-deck', async (req, res) => {
       s.imageLink = p.link;
     });
 
-    const checks = buildChecks(requirements, slides);
+    // "My cover": name(s), course, instructor, school and date on the title slide
+    const prof = coverProfile && typeof coverProfile === 'object' ? coverProfile : {};
+    const clean = (v: any) => String(v || '').trim().slice(0, 60);
+    const who = presenters.length ? presenters.join(', ') : clean(prof.name);
+    const byline = [
+      who,
+      clean(prof.course),
+      clean(prof.instructor) ? `Instructor: ${clean(prof.instructor)}` : '',
+      clean(prof.school),
+      who || clean(prof.course) ? clean(today) || new Date().toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' }) : '',
+    ].filter(Boolean).join(' · ');
+    if (byline && slides[0]) slides[0].byline = byline;
+
+    const checks = buildChecks(requirements, slides, blueprint);
 
     return res.json({
       title: requirements.deckTitle,
@@ -168,6 +192,8 @@ app.post('/api/generate-deck', async (req, res) => {
       theme: theme.id,
       style,
       brand,
+      ...(requirements.talkMinutes ? { talkMinutes: requirements.talkMinutes } : {}),
+      ...(presenters.length ? { presenters } : {}),
       designSystem: {
         name: theme.name,
         palette: { primary: theme.textColor, secondary: theme.muted, accent: theme.accent, surface: theme.surface, text: theme.textColor },

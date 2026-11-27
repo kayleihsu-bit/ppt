@@ -5,6 +5,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import type { Slide, ThemeConfig, DeckStyle, PresentationDeck } from '../types/presentation';
 import { MorphSlide } from './MorphSlide';
+import { BylinePill } from './SlideExtras';
 import { getResolved, luminance } from '../data/themes';
 import { getStockImageForSlide } from '../utils/stockImages';
 
@@ -57,11 +58,21 @@ function readableOnDark(hex: string): string {
 }
 
 export const StyledSlide: React.FC<StyledSlideProps> = (props) => {
-  if (props.style === 'morph') {
-    const { slide, index, total, theme, animate, onUpdate, deck } = props;
-    return <MorphSlide slide={slide} index={index} total={total} theme={theme} deck={deck} animate={animate} onUpdate={onUpdate} />;
-  }
-  return <StyledSlideInner {...props} />;
+  const { slide, index, total, theme, animate, onUpdate, deck } = props;
+  const body =
+    props.style === 'morph' ? (
+      <MorphSlide slide={slide} index={index} total={total} theme={theme} deck={deck} animate={animate} onUpdate={onUpdate} />
+    ) : (
+      <StyledSlideInner {...props} />
+    );
+  if (!slide.byline) return body;
+  // Cover byline: name(s), course, instructor, school, date
+  return (
+    <div className="relative" style={{ containerType: 'inline-size' } as React.CSSProperties}>
+      {body}
+      <BylinePill text={slide.byline} scaled />
+    </div>
+  );
 };
 
 const StyledSlideInner: React.FC<StyledSlideProps> = ({ slide, index, total, theme, style, animate = false, onUpdate, deckTitle }) => {

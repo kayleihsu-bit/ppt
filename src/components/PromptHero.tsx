@@ -3,8 +3,9 @@ import { PresentationDeck, DeckStyle, DECK_STYLES } from '../types/presentation'
 import { Sparkles, Wand2, Compass, Heart, Coffee, ArrowRight, AlertCircle, RefreshCw, Palette, ListChecks } from 'lucide-react';
 import { ThreeCanvas } from './ThreeCanvas';
 import { ThemePicker, ThemePreview } from './ThemePicker';
+import { StudentTools, EMPTY_TOOLS, loadProfile, toolsPayload, type StudentToolsValue } from './StudentTools';
 import { getTheme, THEME_LIST } from '../data/themes';
-import { analyzePromptLocally, MAX_SLIDES, KIND_LABELS } from '../utils/promptAnalysis';
+import { analyzePromptLocally, MAX_SLIDES, KIND_LABELS, slidesForMinutes } from '../utils/promptAnalysis';
 
 interface PromptHeroProps {
   onDeckGenerated: (deck: PresentationDeck) => void;
@@ -132,6 +133,9 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
   };
   // 'auto' = use the number in the prompt (or a sensible default)
   const [slideCount, setSlideCount] = useState<number | 'auto'>('auto');
+  // Student tools: rubric, talk length, group members, "My cover" details
+  const [tools, setTools] = useState<StudentToolsValue>(EMPTY_TOOLS);
+  const [profile, setProfile] = useState(loadProfile);
   const selectedTheme = getTheme(themeId);
   const detected = useMemo(() => analyzePromptLocally(topic), [topic]);
 
@@ -211,6 +215,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
           style: deckStyle,
           slideCount,
           audience: 'General audience',
+          ...toolsPayload(tools, profile),
         }),
       });
 
@@ -231,6 +236,8 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
         theme: data.theme || themeId,
         style: data.style || deckStyle,
         brand: data.brand,
+        ...(data.talkMinutes ? { talkMinutes: data.talkMinutes } : {}),
+        ...(data.presenters ? { presenters: data.presenters } : {}),
         designSystem: data.designSystem,
         requirements: data.requirements,
         slides: data.slides,
@@ -345,7 +352,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
           </div>
 
           {/* Live "what I understood" preview of the prompt */}
-          {topic.trim().length > 8 && (detected.slideCount || detected.headings.length > 0 || detected.formats.length > 0) && (
+          {topic.trim().length > 8 && (detected.slideCount || detected.headings.length > 0 || detected.formats.length > 0 || detected.talkMinutes) && (
             <div className="p-3 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-900 space-y-1.5">
               <div className="flex items-center gap-1.5 font-semibold">
                 <ListChecks className="w-3.5 h-3.5" /> I'll follow these instructions exactly:
@@ -378,6 +385,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
                   ))}
                 </div>
               )}
+              {detected.talkMinutes && !detected.slideCount && <div>• ~{detected.talkMinutes}-minute talk → about {slidesForMinutes(detected.talkMinutes)} slides, notes sized to fit</div>}
               {detected.mustInclude.length > 0 && <div>• Must include: {detected.mustInclude.join('; ')}</div>}
             </div>
           )}
@@ -472,6 +480,8 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
               />
             </div>
           </div>
+
+          <StudentTools value={tools} onChange={setTools} profile={profile} onProfileChange={setProfile} disabled={isGenerating} />
 
           {/* Loading Indicator Status Banner */}
           {isGenerating && (

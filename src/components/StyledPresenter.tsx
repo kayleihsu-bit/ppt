@@ -6,6 +6,7 @@ import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { PresentationDeck, ThemeConfig } from '../types/presentation';
 import { StyledSlide } from './StyledSlide';
+import { TalkTimer } from './SlideExtras';
 
 interface Props {
   deck: PresentationDeck;
@@ -89,6 +90,9 @@ export const StyledPresenter: React.FC<Props> = ({ deck, theme, initialSlideInde
           )}
         </div>
       </div>
+
+      {/* Practice timer + who's presenting (group mode) */}
+      <TalkTimer minutes={deck.talkMinutes} index={i} total={deck.slides.length} presenter={deck.slides[i].presenter} />
 
       {/* Controls */}
       <div

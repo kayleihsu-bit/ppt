@@ -993,6 +993,12 @@ export async function buildPptx(deck: PresentationDeck, theme: ThemeConfig, imag
     const no = i + 1;
     const style = deck.style || 'classic';
     const sb = buildSlide(no, s, t, s.visualMode === '3d-model' ? null : images[i] || null, style, slides.length, deck, logo);
+    // Cover byline (name(s), course, instructor, school, date) on a dark pill that reads on any background
+    if (s.byline) {
+      const w = Math.min(SW - 1, 0.5 + s.byline.length * 0.062);
+      sb.rect(0.35, SH - 0.62, w, 0.36, { fill: '#000000', fillAlpha: 0.55, geom: 'roundRect', radius: 0.5 });
+      sb.text(0.35, SH - 0.62, w, 0.36, [{ text: clip(s.byline, 140), size: 10, color: '#FFFFFF', font: fontName(t.bodyFont), align: 'ctr' }], { anchor: 'ctr', inset: 0.04 });
+    }
     // Styled decks get Morph between slides (not on the first slide)
     const transition = style !== 'classic' && no > 1 ? MORPH_TRANSITION : '';
     files.push({ name: `ppt/slides/slide${no}.xml`, data: sb.xml(style === 'cinematic' ? '<a:solidFill><a:srgbClr val="000000"/></a:solidFill>' : style === 'morph' ? `<a:solidFill>${color(t.isDark ? '#F3F5F8' : t.bg)}</a:solidFill>` : bgXml, transition) });
@@ -1002,7 +1008,8 @@ export async function buildPptx(deck: PresentationDeck, theme: ThemeConfig, imag
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>${sb.rels.join('')}<Relationship Id="rId${sb.rels.length + 2}" Type="${REL}/notesSlide" Target="../notesSlides/notesSlide${no}.xml"/></Relationships>`,
     });
     sb.media.forEach((m) => files.push({ name: `ppt/media/${m.name}`, data: m.data }));
-    files.push({ name: `ppt/notesSlides/notesSlide${no}.xml`, data: notesXml(s.speakerNotes || '') });
+    // Group mode: start each slide's notes with who presents it
+    files.push({ name: `ppt/notesSlides/notesSlide${no}.xml`, data: notesXml(`${s.presenter ? `[${s.presenter}] ` : ''}${s.speakerNotes || ''}`) });
     files.push({
       name: `ppt/notesSlides/_rels/notesSlide${no}.xml.rels`,
       data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

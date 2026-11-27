@@ -266,6 +266,7 @@ export const SlideSidebar: React.FC<SlideSidebarProps> = ({
                 </span>
                 <span className="text-stone-400 capitalize text-[10px] truncate max-w-[100px]">
                   {LAYOUT_NAMES[slide.layout] || slide.layout.replace(/-/g, ' ')}
+                  {slide.presenter ? ` · ${slide.presenter}` : ''}
                 </span>
               </div>
 

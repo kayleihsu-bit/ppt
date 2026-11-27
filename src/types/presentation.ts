@@ -132,6 +132,18 @@ export interface Slide {
   columns?: SlideColumn[];
   /** Label for the chart on data slides. */
   chartTitle?: string;
+  /** Group mode: who presents this slide. */
+  presenter?: string;
+  /** Cover only: "Kaylei Hsu · COMM 1100 · Instructor: … · BCIT · Nov 27, 2026". */
+  byline?: string;
+}
+
+/** Saved once and added to every cover. */
+export interface CoverProfile {
+  name: string;
+  course: string;
+  instructor: string;
+  school: string;
 }
 
 export interface PresentationDesignSystem {
@@ -203,6 +215,10 @@ export interface PresentationDeck {
   brand?: DeckBrand;
   designSystem?: PresentationDesignSystem;
   requirements?: PromptRequirements;
+  /** Target talk length in minutes (drives the practice timer). */
+  talkMinutes?: number;
+  /** Group mode: presenters in order. */
+  presenters?: string[];
   slides: Slide[];
   createdAt: number;
   updatedAt: number;

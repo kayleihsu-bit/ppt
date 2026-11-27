@@ -4,6 +4,7 @@ import { ThreeCanvas } from './ThreeCanvas';
 import { ThemeDecor } from './ThemeDecor';
 import { MetricChart } from './MetricChart';
 import { StyledSlide } from './StyledSlide';
+import { BylinePill } from './SlideExtras';
 import { themeCssVars, getResolved } from '../data/themes';
 import { searchImages, ImageResult } from '../utils/imageSearchClient';
 import { getStockImageForSlide, CURATED_STOCK_PHOTOS, ALL_STOCK_PHOTOS } from '../utils/stockImages';
@@ -379,6 +380,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
             </div>
             <div className="flex items-center justify-between text-[11px] text-stone-500 px-1">
               <span>
+                {slide.presenter && <b className="text-amber-800">🎤 {slide.presenter} · </b>}
                 {DECK_STYLES.find((d) => d.id === deck.style)?.label || 'Styled'} style · click the big text to edit it · press Present to see the animations
               </span>
               <button
@@ -399,6 +401,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
           style={{ ...(themeCssVars(theme) as React.CSSProperties), background: resolvedTheme.bgGradient }}
         >
           <ThemeDecor theme={theme} />
+          {slide.byline && <BylinePill text={slide.byline} />}
           {/* Header Bar inside Slide: Eyebrow + Slide counter */}
           <div className="flex items-center justify-between pb-2 z-10 shrink-0">
             <input
@@ -1010,6 +1013,11 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
           {/* Slide Footer: Transition & Speaker Notes Trigger */}
           <div className="flex items-center justify-between text-xs text-stone-500 pt-2 border-t border-stone-200/60 z-10 shrink-0">
             <div className="flex items-center gap-2">
+              {slide.presenter && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-semibold" title="Group mode: who presents this slide">
+                  🎤 {slide.presenter}
+                </span>
+              )}
               <span className="text-[11px] font-sans text-stone-500">Transition:</span>
               <select
                 disabled={isReadOnly}
