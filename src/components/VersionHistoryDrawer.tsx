@@ -46,7 +46,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
 
   const handleExportBackup = () => {
     const backupPackage = {
-      app: 'KayPoint Studio',
+      app: 'KayPoint 3D Studio',
       backupFormat: '1.0',
       exportedAt: new Date().toISOString(),
       currentDeck,
