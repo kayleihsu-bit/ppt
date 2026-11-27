@@ -27,7 +27,7 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).p
  * Practice timer for Present mode: time used vs the target talk length,
  * whether you're on pace for the current slide, and who's presenting it.
  */
-export const TalkTimer: React.FC<{ minutes?: number; index: number; total: number; presenter?: string }> = ({ minutes, index, total, presenter }) => {
+export const TalkTimer: React.FC<{ minutes?: number; index: number; total: number; presenter?: string; corner?: 'top-left' | 'bottom-left' }> = ({ minutes, index, total, presenter, corner = 'bottom-left' }) => {
   const [start] = useState(() => Date.now());
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -52,7 +52,7 @@ export const TalkTimer: React.FC<{ minutes?: number; index: number; total: numbe
 
   return (
     <div
-      className="fixed left-4 bottom-4 z-[60] flex items-center gap-3 px-3 py-2 rounded-2xl text-white text-xs font-mono shadow-lg pointer-events-none"
+      className={`fixed left-4 ${corner === 'top-left' ? 'top-4' : 'bottom-4'} z-[60] flex items-center gap-3 px-3 py-2 rounded-2xl text-white text-xs font-mono shadow-lg pointer-events-none`}
       style={{ background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(8px)' }}
     >
       {presenter && (

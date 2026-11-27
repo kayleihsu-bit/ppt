@@ -92,17 +92,18 @@ export const StyledPresenter: React.FC<Props> = ({ deck, theme, initialSlideInde
       </div>
 
       {/* Practice timer + who's presenting (group mode) */}
-      <TalkTimer minutes={deck.talkMinutes} index={i} total={deck.slides.length} presenter={deck.slides[i].presenter} />
+      <TalkTimer minutes={deck.talkMinutes} index={i} total={deck.slides.length} presenter={deck.slides[i].presenter} corner="top-left" />
 
       {/* Controls */}
       <div
         className={`absolute inset-x-0 top-0 flex items-center justify-between px-6 py-4 bg-gradient-to-b from-black/70 to-transparent transition-opacity duration-500 ${showUi ? 'opacity-100' : 'opacity-0'}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <span className="text-xs font-mono text-white/70">
-          {i + 1} / {deck.slides.length}
-        </span>
+        <span />
         <div className="flex items-center gap-2">
+          <span className="text-xs font-mono text-white/70 mr-2">
+            {i + 1} / {deck.slides.length}
+          </span>
           <button onClick={() => go(i - 1)} className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white" title="Previous">
             <ChevronLeft className="w-4 h-4" />
           </button>

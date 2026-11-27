@@ -178,12 +178,24 @@ Return JSON:
 
   // Merge must-include items from both analyses, skipping near-duplicates ("a SWOT analysis" vs "SWOT analysis")
   const norm = (x: string) => x.toLowerCase().replace(/\b(a|an|the|some)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const overlap = (a: string, b: string) => {
+    const A = new Set(a.split(' ').filter((w) => w.length > 2));
+    const B = b.split(' ').filter((w) => w.length > 2);
+    return B.length ? B.filter((w) => A.has(w)).length / B.length : 0;
+  };
   const mustInclude: string[] = [];
   for (const item of [...(local.mustInclude || []), ...(Array.isArray(gem.mustInclude) ? gem.mustInclude.map(String) : [])]) {
     const k = norm(item);
     // "include a comparison slide" is a format request, not content
     if (/\bslides?\b/i.test(item) && classifyKind(item)) continue;
     if (k && !mustInclude.some((m) => norm(m).includes(k) || k.includes(norm(m)))) mustInclude.push(item.trim());
+  }
+  // Rubric criteria are checked separately, so don't repeat them as "Includes:" items
+  const rubricNorm = (Array.isArray(gem.rubricCriteria) && extras.rubric ? gem.rubricCriteria : []).map((c: any) => norm(String(c)));
+  for (let i = mustInclude.length - 1; i >= 0; i--) {
+    const k = norm(mustInclude[i]);
+    const allRubric = rubricNorm.join(' ');
+    if (rubricNorm.some((r: string) => r.includes(k) || k.includes(r) || overlap(r, k) >= 0.6) || (allRubric && overlap(allRubric, k) >= 0.75)) mustInclude.splice(i, 1);
   }
   mustInclude.splice(8);
 
