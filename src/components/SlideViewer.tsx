@@ -413,7 +413,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
               placeholder="01 / SECTION TITLE"
             />
             <span className="text-[11px] font-sans text-stone-400">
-              {resolvedTheme.familyName || 'VividDeck'} • {resolvedTheme.paletteName || '16:9'}
+              {resolvedTheme.familyName || 'KayPoint'} • {resolvedTheme.paletteName || '16:9'}
             </span>
           </div>
 

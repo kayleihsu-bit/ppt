@@ -286,7 +286,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
           </div>
           <div>
             <h1 className="font-serif text-lg font-bold text-stone-900 tracking-tight">
-              VividDeck
+              KayPoint
             </h1>
             <p className="text-[11px] font-sans text-stone-500">
               Gentle 3D Presentations
@@ -560,7 +560,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
 
       {/* Gentle Footer */}
       <footer className="relative z-10 max-w-4xl mx-auto w-full text-center text-xs text-stone-500 font-sans pt-4 border-t border-stone-200/50">
-        VividDeck 3D Studio • Real-time AI Generation, 3D Canvas & Cross-Platform Sync
+        KayPoint Studio • Real-time AI Generation, 3D Canvas & Cross-Platform Sync
       </footer>
       <ThemePicker
         isOpen={isThemePickerOpen}

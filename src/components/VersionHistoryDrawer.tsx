@@ -46,7 +46,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
 
   const handleExportBackup = () => {
     const backupPackage = {
-      app: 'VividDeck 3D Studio',
+      app: 'KayPoint Studio',
       backupFormat: '1.0',
       exportedAt: new Date().toISOString(),
       currentDeck,
@@ -59,7 +59,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `VividDeck_Secure_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `KayPoint_Secure_Backup_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
