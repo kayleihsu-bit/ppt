@@ -3,7 +3,7 @@ import { PresentationDeck, DeckStyle, DECK_STYLES } from '../types/presentation'
 import { Sparkles, Wand2, Compass, Heart, Coffee, ArrowRight, AlertCircle, RefreshCw, Palette, ListChecks } from 'lucide-react';
 import { ThreeCanvas } from './ThreeCanvas';
 import { ThemePicker, ThemePreview } from './ThemePicker';
-import { StudentTools, EMPTY_TOOLS, loadProfile, toolsPayload, type StudentToolsValue } from './StudentTools';
+import { StudentTools, EMPTY_TOOLS, toolsPayload, type StudentToolsValue } from './StudentTools';
 import { getTheme, THEME_LIST } from '../data/themes';
 import { analyzePromptLocally, MAX_SLIDES, KIND_LABELS, slidesForMinutes } from '../utils/promptAnalysis';
 
@@ -133,9 +133,8 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
   };
   // 'auto' = use the number in the prompt (or a sensible default)
   const [slideCount, setSlideCount] = useState<number | 'auto'>('auto');
-  // Student tools: rubric, talk length, group members, "My cover" details
+  // Student tools: rubric, talk length, group members
   const [tools, setTools] = useState<StudentToolsValue>(EMPTY_TOOLS);
-  const [profile, setProfile] = useState(loadProfile);
   const selectedTheme = getTheme(themeId);
   const detected = useMemo(() => analyzePromptLocally(topic), [topic]);
 
@@ -215,7 +214,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
           style: deckStyle,
           slideCount,
           audience: 'General audience',
-          ...toolsPayload(tools, profile),
+          ...toolsPayload(tools),
         }),
       });
 
@@ -481,7 +480,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
             </div>
           </div>
 
-          <StudentTools value={tools} onChange={setTools} profile={profile} onProfileChange={setProfile} disabled={isGenerating} />
+          <StudentTools value={tools} onChange={setTools} disabled={isGenerating} />
 
           {/* Loading Indicator Status Banner */}
           {isGenerating && (

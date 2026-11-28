@@ -118,7 +118,7 @@ async function askGeminiJson(prompt: string, validate: (data: any) => boolean, t
 
 // API: Generate Deck with Gemini AI
 app.post('/api/generate-deck', async (req, res) => {
-  const { topic, tone, themeId, slideCount, audience = 'General audience', autoTheme, style: rawStyle, rubric, talkMinutes, groupMembers, coverProfile, today } = req.body || {};
+  const { topic, tone, themeId, slideCount, audience = 'General audience', autoTheme, style: rawStyle, rubric, talkMinutes, groupMembers } = req.body || {};
   const style: 'classic' | 'cinematic' | 'showcase' | 'morph' = ['cinematic', 'showcase', 'morph'].includes(rawStyle) ? rawStyle : 'classic';
 
   if (!topic || typeof topic !== 'string' || !topic.trim()) {
@@ -170,19 +170,6 @@ app.post('/api/generate-deck', async (req, res) => {
       s.imageSource = p.source;
       s.imageLink = p.link;
     });
-
-    // "My cover": name(s), course, instructor, school and date on the title slide
-    const prof = coverProfile && typeof coverProfile === 'object' ? coverProfile : {};
-    const clean = (v: any) => String(v || '').trim().slice(0, 60);
-    const who = presenters.length ? presenters.join(', ') : clean(prof.name);
-    const byline = [
-      who,
-      clean(prof.course),
-      clean(prof.instructor) ? `Instructor: ${clean(prof.instructor)}` : '',
-      clean(prof.school),
-      who || clean(prof.course) ? clean(today) || new Date().toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' }) : '',
-    ].filter(Boolean).join(' · ');
-    if (byline && slides[0]) slides[0].byline = byline;
 
     const checks = buildChecks(requirements, slides, blueprint);
 

@@ -241,16 +241,6 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       <ThemeDecor theme={theme} />
       {/* Practice timer + who's presenting (group mode) */}
       <TalkTimer minutes={deck.talkMinutes} index={currentSlideIndex} total={deck.slides.length} presenter={currentSlide.presenter} />
-      {/* Cover byline */}
-      {currentSlide.byline && (
-        <div className="fixed left-1/2 -translate-x-1/2 bottom-20 z-40">
-          <div className="relative">
-            <div className="rounded-full px-4 py-1.5 text-xs text-white" style={{ background: 'rgba(0,0,0,0.55)' }}>
-              {currentSlide.byline}
-            </div>
-          </div>
-        </div>
-      )}
       {/* Virtual Laser Pointer Dot */}
       {laserActive && (
         <div

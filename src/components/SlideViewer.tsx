@@ -4,7 +4,6 @@ import { ThreeCanvas } from './ThreeCanvas';
 import { ThemeDecor } from './ThemeDecor';
 import { MetricChart } from './MetricChart';
 import { StyledSlide } from './StyledSlide';
-import { BylinePill } from './SlideExtras';
 import { themeCssVars, getResolved } from '../data/themes';
 import { searchImages, ImageResult } from '../utils/imageSearchClient';
 import { getStockImageForSlide, CURATED_STOCK_PHOTOS, ALL_STOCK_PHOTOS } from '../utils/stockImages';
@@ -401,7 +400,6 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
           style={{ ...(themeCssVars(theme) as React.CSSProperties), background: resolvedTheme.bgGradient }}
         >
           <ThemeDecor theme={theme} />
-          {slide.byline && <BylinePill text={slide.byline} />}
           {/* Header Bar inside Slide: Eyebrow + Slide counter */}
           <div className="flex items-center justify-between pb-2 z-10 shrink-0">
             <input

@@ -1,25 +1,6 @@
-// Small overlays shared by every style: the cover byline and the practice timer.
+// Practice timer overlay for Present mode.
 import React, { useEffect, useState } from 'react';
 import { Mic, Timer } from 'lucide-react';
-
-/** "Kaylei Hsu · COMM 1100 · Instructor: … · BCIT · November 27, 2026" on the cover. */
-export const BylinePill: React.FC<{ text: string; scaled?: boolean }> = ({ text, scaled }) => (
-  <div
-    className="absolute z-20 max-w-[80%] truncate rounded-full pointer-events-none"
-    style={{
-      left: scaled ? '2.5cqw' : 16,
-      bottom: scaled ? '2.2cqw' : 56, // editor: sit above the slide's footer bar
-      padding: scaled ? '0.45cqw 1.3cqw' : '4px 12px',
-      fontSize: scaled ? '0.95cqw' : 11,
-      background: 'rgba(0,0,0,0.55)',
-      color: '#fff',
-      backdropFilter: 'blur(6px)',
-      letterSpacing: '0.02em',
-    }}
-  >
-    {text}
-  </div>
-);
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 

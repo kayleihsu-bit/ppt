@@ -134,17 +134,8 @@ export interface Slide {
   chartTitle?: string;
   /** Group mode: who presents this slide. */
   presenter?: string;
-  /** Cover only: "Kaylei Hsu · COMM 1100 · Instructor: … · BCIT · Nov 27, 2026". */
-  byline?: string;
 }
 
-/** Saved once and added to every cover. */
-export interface CoverProfile {
-  name: string;
-  course: string;
-  instructor: string;
-  school: string;
-}
 
 export interface PresentationDesignSystem {
   name: string;
