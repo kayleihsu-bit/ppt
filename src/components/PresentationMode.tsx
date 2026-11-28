@@ -4,6 +4,7 @@ import { ThreeCanvas } from './ThreeCanvas';
 import { ThemeDecor } from './ThemeDecor';
 import { MetricChart } from './MetricChart';
 import { TalkTimer } from './SlideExtras';
+import { PracticeCoach } from './PracticeCoach';
 import { themeCssVars, getResolved } from '../data/themes';
 import { getStockImageForSlide } from '../utils/stockImages';
 import {
@@ -241,6 +242,8 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       <ThemeDecor theme={theme} />
       {/* Practice timer + who's presenting (group mode) */}
       <TalkTimer minutes={deck.talkMinutes} index={currentSlideIndex} total={deck.slides.length} presenter={currentSlide.presenter} />
+      {/* Voice-only rehearsal coach (sits above the Next button) */}
+      <PracticeCoach slides={deck.slides} index={currentSlideIndex} talkMinutes={deck.talkMinutes} bottom={88} />
       {/* Virtual Laser Pointer Dot */}
       {laserActive && (
         <div

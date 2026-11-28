@@ -4,6 +4,7 @@ import { Sparkles, Wand2, Compass, Heart, Coffee, ArrowRight, AlertCircle, Refre
 import { ThreeCanvas } from './ThreeCanvas';
 import { ThemePicker, ThemePreview } from './ThemePicker';
 import { StudentTools, EMPTY_TOOLS, toolsPayload, type StudentToolsValue } from './StudentTools';
+import type { MaterialFile } from '../utils/courseMaterial';
 import { getTheme, THEME_LIST } from '../data/themes';
 import { analyzePromptLocally, MAX_SLIDES, KIND_LABELS, slidesForMinutes } from '../utils/promptAnalysis';
 
@@ -135,6 +136,8 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
   const [slideCount, setSlideCount] = useState<number | 'auto'>('auto');
   // Student tools: rubric, talk length, group members
   const [tools, setTools] = useState<StudentToolsValue>(EMPTY_TOOLS);
+  // Course files live only in this screen's memory and are cleared after the deck is made
+  const [materials, setMaterials] = useState<MaterialFile[]>([]);
   const selectedTheme = getTheme(themeId);
   const detected = useMemo(() => analyzePromptLocally(topic), [topic]);
 
@@ -214,7 +217,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
           style: deckStyle,
           slideCount,
           audience: 'General audience',
-          ...toolsPayload(tools),
+          ...toolsPayload(tools, materials),
         }),
       });
 
@@ -248,6 +251,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
       clearTimeout(t1);
       clearTimeout(t2);
       // Update presentation preview and switch to studio
+      setMaterials([]); // privacy: forget the course files once they've been used
       onDeckGenerated(newDeck);
     } catch (err: any) {
       console.error('Presentation generation error:', err);
@@ -480,7 +484,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
             </div>
           </div>
 
-          <StudentTools value={tools} onChange={setTools} disabled={isGenerating} />
+          <StudentTools value={tools} onChange={setTools} disabled={isGenerating} materials={materials} onMaterialsChange={setMaterials} />
 
           {/* Loading Indicator Status Banner */}
           {isGenerating && (

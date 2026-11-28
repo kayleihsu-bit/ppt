@@ -4,7 +4,7 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import { getStockImageForSlide } from './src/utils/stockImages.ts';
-import { analyzePrompt, planDeck, writeSlides, normaliseSlides, buildChecks } from './server/deckPipeline.ts';
+import { analyzePrompt, planDeck, writeSlides, normaliseSlides, buildChecks, digestCourseMaterial, type CourseFile } from './server/deckPipeline.ts';
 import { getTheme, getResolved, THEME_MAP } from './src/data/themes.ts';
 import { searchImages, resolveDeckImages, findLogo } from './server/imageSearch.ts';
 import { buildPptx, fetchSlideImage } from './server/pptx.ts';
@@ -41,7 +41,7 @@ const CANDIDATE_MODELS = [
 ];
 
 // Helper: Call Gemini model with timeout
-async function generateWithModel(modelName: string, prompt: string, timeoutMs: number, temperature = 0.7) {
+async function generateWithModel(modelName: string, prompt: string | any[], timeoutMs: number, temperature = 0.7) {
   if (!ai) throw new Error('GEMINI_API_KEY is not configured on the server.');
 
   const callPromise = ai.models.generateContent({
@@ -90,7 +90,7 @@ function quotaRetryMs(err: any): number | null {
  * Ask Gemini for JSON, falling back through the model list.
  * `prefer` puts one model first (e.g. the lite model for quick jobs, saving the main model's quota).
  */
-async function askGeminiJson(prompt: string, validate: (data: any) => boolean, temperature = 0.7, prefer?: string): Promise<any> {
+async function askGeminiJson(prompt: string | any[], validate: (data: any) => boolean, temperature = 0.7, prefer?: string): Promise<any> {
   let lastError: any = null;
   const order = prefer ? [...CANDIDATE_MODELS].sort((a, b) => (a.name === prefer ? -1 : b.name === prefer ? 1 : 0)) : CANDIDATE_MODELS;
   const now = Date.now();
@@ -118,7 +118,7 @@ async function askGeminiJson(prompt: string, validate: (data: any) => boolean, t
 
 // API: Generate Deck with Gemini AI
 app.post('/api/generate-deck', async (req, res) => {
-  const { topic, tone, themeId, slideCount, audience = 'General audience', autoTheme, style: rawStyle, rubric, talkMinutes, groupMembers } = req.body || {};
+  const { topic, tone, themeId, slideCount, audience = 'General audience', autoTheme, style: rawStyle, rubric, talkMinutes, groupMembers, courseMaterial } = req.body || {};
   const style: 'classic' | 'cinematic' | 'showcase' | 'morph' = ['cinematic', 'showcase', 'morph'].includes(rawStyle) ? rawStyle : 'classic';
 
   if (!topic || typeof topic !== 'string' || !topic.trim()) {
@@ -146,6 +146,23 @@ app.post('/api/generate-deck', async (req, res) => {
       presenters,
     };
     const requirements = await analyzePrompt(askGeminiJson, userPrompt, selector, audience, extras);
+
+    // Course material (privacy): kept in memory for THIS request only. Never written to disk,
+    // never logged (only file counts), never stored in the deck or sent back to the browser.
+    const files: CourseFile[] = (Array.isArray(courseMaterial) ? courseMaterial : [])
+      .slice(0, 5)
+      .map((f: any) => ({
+        name: String(f?.name || 'file').slice(0, 80),
+        kind: f?.kind === 'pdf' ? ('pdf' as const) : ('text' as const),
+        text: typeof f?.text === 'string' ? f.text.slice(0, 40000) : undefined,
+        data: f?.kind === 'pdf' && typeof f?.data === 'string' && f.data.length < 11_500_000 ? f.data : undefined,
+      }))
+      .filter((f: CourseFile) => f.text || f.data);
+    if (files.length) {
+      console.log(`[API] Course material: ${files.length} file(s), used for this deck only`);
+      requirements.courseDigest = await digestCourseMaterial(askGeminiJson, files, requirements.topic);
+      requirements.courseFiles = files.length;
+    }
     console.log(`[API] Plan: ${requirements.slideCount} slides (${requirements.slideCountSource}), headings: ${requirements.headings.length}, formats: ${requirements.formatRequests.map((f) => `${f.kind}@${f.slide ?? '?'}`).join(', ') || 'none'}`);
 
     const blueprint = await planDeck(askGeminiJson, requirements, userPrompt, pickTheme, style);

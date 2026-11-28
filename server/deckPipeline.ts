@@ -41,7 +41,7 @@ export const STYLE_RULES: Record<DeckStyle, { plan: string; write: string }> = {
   },
 };
 
-export type AskJson = (prompt: string, validate: (d: any) => boolean, temperature?: number, prefer?: string) => Promise<any>;
+export type AskJson = (prompt: string | any[], validate: (d: any) => boolean, temperature?: number, prefer?: string) => Promise<any>;
 
 const VALID_ARCHETYPES = ['sculpted-ribbon', 'organic-bloom', 'crystalline-gem', 'serene-arch', 'harmony-globe', 'fluid-wave'];
 const VALID_MATERIALS = ['champagne', 'rose-quartz', 'sage', 'alabaster', 'pearl', 'terracotta'];
@@ -73,6 +73,55 @@ export interface DeckRequirements {
   talkMinutes: number | null;
   /** Group mode: presenters in order. */
   presenters: string[];
+  /** Short notes distilled from the student's own course files (this deck only, never stored). */
+  courseDigest?: string;
+  courseFiles?: number;
+}
+
+export interface CourseFile {
+  name: string;
+  kind: 'text' | 'pdf';
+  text?: string;
+  data?: string;
+}
+
+/**
+ * Turn the student's course files into short study notes for this deck.
+ * Personal info was already scrubbed from text files in the browser; this step also
+ * tells the model to leave out anything personal (important for PDFs, which arrive as-is).
+ */
+export async function digestCourseMaterial(ask: AskJson, files: CourseFile[], topic: string): Promise<string> {
+  const textPart = files
+    .filter((f) => f.kind === 'text' && f.text)
+    .map((f) => `===== ${f.name} =====\n${f.text}`)
+    .join('\n\n')
+    .slice(0, 80000);
+  const parts: any[] = [
+    {
+      text: `These are a student's OWN course materials (lecture slides, readings, notes). They are making a presentation on: "${topic}".
+Extract only what that presentation needs, in the course's own words:
+- key terms and definitions as THIS course defines them
+- frameworks, models and theories taught
+- examples, case studies, figures and data
+- anything the instructor clearly emphasises
+
+PRIVACY RULES (must follow):
+- Do NOT include personal information: names of private people (students, TAs, the instructor), emails, phone numbers, ID numbers, grades, or anything confidential.
+- Names of published authors, public figures, companies and organisations are fine.
+
+Max 1200 words. Respond ONLY with JSON: { "digest": "..." }`,
+    },
+    ...files.filter((f) => f.kind === 'pdf' && f.data).map((f) => ({ inlineData: { mimeType: 'application/pdf', data: f.data } })),
+    ...(textPart ? [{ text: textPart }] : []),
+  ];
+  try {
+    const out = await ask([{ role: 'user', parts }], (d) => d && typeof d.digest === 'string' && d.digest.trim().length > 20, 0.2);
+    return String(out.digest).slice(0, 9000);
+  } catch (err: any) {
+    // Never log the material itself
+    console.warn('[API] Could not read the course material:', String(err?.message || err).slice(0, 160));
+    return '';
+  }
 }
 
 /** Extras from the prompt screen: rubric, talk length, group members. */
@@ -277,7 +326,7 @@ TOPIC: ${req.topic}
 AUDIENCE: ${req.audience}
 TONE: ${req.tone}
 ${req.mustInclude.length ? `MUST INCLUDE: ${req.mustInclude.join('; ')}\n` : ''}
-SLIDE FORMATS (choose per slide):
+${req.courseDigest ? `COURSE MATERIAL (from the student's own class — build on its terms, frameworks, definitions and examples; where it differs from general knowledge, follow the course):\n${req.courseDigest}\n\n` : ''}SLIDE FORMATS (choose per slide):
 ${SLIDE_KINDS.map((k) => `  - "${k}": ${KIND_LABELS[k]}`).join('\n')}
 
 FIXED BY THE USER:
@@ -443,7 +492,7 @@ AUDIENCE: ${req.audience}
 TONE: ${req.tone}
 VISUAL THEME: ${themeName}
 ${req.mustInclude.length ? `MUST INCLUDE somewhere in the deck: ${req.mustInclude.join('; ')}\n` : ''}
-FULL DECK PLAN (format, title, point) — other writers handle the other slides, so do NOT repeat their points:
+${req.courseDigest ? `COURSE MATERIAL (the student's own class notes — use its terms, definitions and examples, and follow it where it differs from general knowledge):\n${req.courseDigest}\n\n` : ''}FULL DECK PLAN (format, title, point) — other writers handle the other slides, so do NOT repeat their points:
 ${outline}
 
 WRITE ONLY THESE ${end - start} SLIDE(S):
@@ -677,6 +726,10 @@ export function buildChecks(req: DeckRequirements, slides: any[], bp?: Blueprint
     const words = slides.reduce((n, s) => n + String(s.speakerNotes || '').split(/\s+/).filter(Boolean).length, 0);
     const minutes = words / 130;
     checks.push({ label: `~${Number.isInteger(req.talkMinutes) ? req.talkMinutes : req.talkMinutes.toFixed(1)}-min talk: speaker notes ≈ ${minutes.toFixed(1)} min spoken`, passed: minutes >= req.talkMinutes * 0.6 && minutes <= req.talkMinutes * 1.5 });
+  }
+  // Course material
+  if (req.courseFiles) {
+    checks.push({ label: `Built from your course material (${req.courseFiles} file${req.courseFiles > 1 ? 's' : ''}) — not saved`, passed: !!req.courseDigest });
   }
   // Group mode
   if (req.presenters.length) {
