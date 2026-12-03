@@ -5,6 +5,7 @@ import { ThemeDecor } from './ThemeDecor';
 import { MetricChart } from './MetricChart';
 import { TalkTimer } from './SlideExtras';
 import { PracticeCoach } from './PracticeCoach';
+import { SourcesSlide } from './SourcesSlide';
 import { themeCssVars, getResolved } from '../data/themes';
 import { getStockImageForSlide } from '../utils/stockImages';
 import {
@@ -323,8 +324,15 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       {/* Center Slide Stage Content - Non-overlapping layout */}
       <div className="relative z-10 flex-1 flex items-center justify-center px-8 md:px-14 py-4 overflow-y-auto">
         <div className="w-full max-w-6xl transition-all duration-500 ease-out">
+          {/* SOURCES (APA) */}
+          {currentSlide.layout === 'references' && (
+            <div className="w-full max-h-[78vh] aspect-[16/9] mx-auto rounded-3xl overflow-hidden shadow-2xl">
+              <SourcesSlide slide={currentSlide} slides={deck.slides} brand={deck.brand} theme={theme} matchTheme />
+            </div>
+          )}
+
           {/* Eyebrow badge */}
-          <div className="font-mono text-xs uppercase tracking-widest text-amber-400 mb-3">
+          <div className={`font-mono text-xs uppercase tracking-widest text-amber-400 mb-3 ${currentSlide.layout === 'references' ? 'hidden' : ''}`}>
             {currentSlide.eyebrow || `SECTION 0${currentSlideIndex + 1}`}
           </div>
 

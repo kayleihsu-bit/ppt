@@ -127,3 +127,108 @@ export async function readMaterial(file: File): Promise<MaterialFile> {
   const { text, removed } = scrubPersonalInfo(raw.slice(0, MAX_TEXT_PER_FILE));
   return { name: file.name, kind: 'text', text, chars: text.length, removed };
 }
+
+// ---------------------------------------------------------------- Remove · Replace · Reduce
+// Remove happens when the file is read (above). Replace and Reduce run right before sending,
+// so they follow the latest prompt and "names to hide" list.
+
+const HONORIFIC = /\b(?:Dr|Prof|Professor|Mr|Mrs|Ms|Mx)\.?[ \t]+([A-Z][a-z'’-]+(?:[ \t]+[A-Z][a-z'’-]+){0,2})/g;
+const LABELLED =
+  /\b(?:Instructor|Professor|Teacher|Lecturer|Facilitator|Student|Students|Name|Prepared by|Presented by|Submitted by|Written by|Author|Authors|TA|Team members?|Group members?|Contact)[ \t]*[:\-–][ \t]*([A-Z][a-z'’-]+(?:[ \t]+[A-Z][a-z'’-]+){0,2}(?:[ \t]*(?:,|&|and)[ \t]*[A-Z][a-z'’-]+(?:[ \t]+[A-Z][a-z'’-]+){0,2})*)/g;
+
+/** Names written after "Instructor:", "Prepared by", "Dr." and similar labels. */
+export function detectNames(text: string): string[] {
+  const found = new Set<string>();
+  for (const m of text.matchAll(HONORIFIC)) found.add(m[1].trim());
+  for (const m of text.matchAll(LABELLED)) m[1].split(/\s*(?:,|&|\band\b)\s*/).forEach((n) => n.trim() && found.add(n.trim()));
+  return [...found].filter((n) => n.length > 2);
+}
+
+const COMPANY = /\b(inc|ltd|llc|corp|corporation|co|company|group|limited)\.?$/i;
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Swap each name for a consistent placeholder: Person A, Person B… / Company A… */
+export function replaceNames(text: string, names: string[]): { text: string; replaced: string[] } {
+  let people = 0;
+  let companies = 0;
+  const replaced: string[] = [];
+  // Longest first, so "Jane Smith" is replaced before "Jane"
+  for (const name of [...new Set(names.map((n) => n.trim()).filter((n) => n.length > 1))].sort((a, b) => b.length - a.length)) {
+    const re = new RegExp(`(?<![\\w])${escapeRe(name)}(?![\\w])`, 'gi');
+    if (!re.test(text)) continue;
+    const label = COMPANY.test(name) ? `Company ${String.fromCharCode(65 + companies++)}` : `Person ${String.fromCharCode(65 + people++)}`;
+    text = text.replace(re, label);
+    replaced.push(name);
+  }
+  return { text, replaced };
+}
+
+const META = new Set(
+  'make create build write slide slides deck presentation powerpoint ppt about using use based from these this that with into lecture lectures course material materials notes chapter week class please want need give minutes minute talk group include includes including help using topic topics summary summarize explain'.split(
+    ' '
+  )
+);
+const COMMON = new Set('the and for are was were with that this from your have has had will would should could them they their there what which when where while who how why than then also into over under more most very just some such only other each about after before'.split(' '));
+const stemWord = (w: string) => w.replace(/(ing|ed|es|s)$/, '').slice(0, 7);
+
+/** Words from the prompt that say what the deck is about. */
+export function topicWords(prompt: string): string[] {
+  return [
+    ...new Set(
+      prompt
+        .toLowerCase()
+        .replace(/[^a-z0-9 ]+/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length > 3 && !META.has(w) && !COMMON.has(w) && !/^\d+$/.test(w))
+        .map(stemWord)
+    ),
+  ];
+}
+
+/** Keep only the slides/paragraphs that match the topic (in their original order). */
+export function reduceToTopic(text: string, words: string[], maxChars = 14_000): { text: string; kept: number; total: number } {
+  const parts = /^--- Slide \d+ ---/m.test(text) ? text.split(/\n\n(?=--- Slide \d+ ---)/) : text.split(/\n\s*\n|\n(?=[A-Z0-9#•\-])/).filter((p) => p.trim());
+  if (!words.length || parts.length < 3) return { text, kept: parts.length, total: parts.length };
+  const scores = parts.map((p) => {
+    const ws = new Set(p.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).map(stemWord));
+    return words.filter((w) => ws.has(w)).length;
+  });
+  if (!scores.some((s) => s > 0)) return { text, kept: parts.length, total: parts.length }; // nothing matched: keep it all
+  const order = parts.map((_, i) => i).filter((i) => scores[i] > 0).sort((a, b) => scores[b] - scores[a]);
+  const keep = new Set<number>();
+  let size = 0;
+  for (const i of order) {
+    if (size + parts[i].length > maxChars && keep.size) break;
+    keep.add(i);
+    size += parts[i].length;
+  }
+  return { text: parts.filter((_, i) => keep.has(i)).join('\n\n'), kept: keep.size, total: parts.length };
+}
+
+export interface PreparedMaterial {
+  files: { name: string; kind: 'text' | 'pdf'; text?: string; data?: string }[];
+  removed: number;
+  replacedNames: string[];
+  kept: number;
+  total: number;
+}
+
+/** Apply Replace and Reduce to the files, right before they're sent. */
+export function prepareMaterial(materials: MaterialFile[], opts: { hide: string; prompt: string; reduce: boolean }): PreparedMaterial {
+  const extra = opts.hide.split(/[,\n;]+/).map((s) => s.trim()).filter(Boolean);
+  const words = topicWords(opts.prompt);
+  const replacedNames = new Set<string>();
+  let kept = 0;
+  let total = 0;
+  const removed = materials.reduce((n, m) => n + m.removed.emails + m.removed.phones + m.removed.ids, 0);
+  const files = materials.map((m) => {
+    if (m.kind === 'pdf' || !m.text) return { name: m.name, kind: m.kind, data: m.data };
+    const r = replaceNames(m.text, [...extra, ...detectNames(m.text)]);
+    r.replaced.forEach((n) => replacedNames.add(n));
+    const d = opts.reduce ? reduceToTopic(r.text, words) : { text: r.text, kept: 1, total: 1 };
+    kept += d.kept;
+    total += d.total;
+    return { name: m.name, kind: m.kind, text: d.text };
+  });
+  return { files, removed, replacedNames: [...replacedNames], kept, total };
+}

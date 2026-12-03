@@ -217,7 +217,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
           style: deckStyle,
           slideCount,
           audience: 'General audience',
-          ...toolsPayload(tools, materials),
+          ...toolsPayload(tools, materials, finalTopic),
         }),
       });
 
@@ -484,7 +484,7 @@ export const PromptHero: React.FC<PromptHeroProps> = ({
             </div>
           </div>
 
-          <StudentTools value={tools} onChange={setTools} disabled={isGenerating} materials={materials} onMaterialsChange={setMaterials} />
+          <StudentTools value={tools} onChange={setTools} disabled={isGenerating} materials={materials} onMaterialsChange={setMaterials} prompt={topic} />
 
           {/* Loading Indicator Status Banner */}
           {isGenerating && (

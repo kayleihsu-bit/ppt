@@ -8,6 +8,7 @@ import { analyzePrompt, planDeck, writeSlides, normaliseSlides, buildChecks, dig
 import { getTheme, getResolved, THEME_MAP } from './src/data/themes.ts';
 import { searchImages, resolveDeckImages, findLogo } from './server/imageSearch.ts';
 import { buildPptx, fetchSlideImage } from './server/pptx.ts';
+import { makeSourcesSlide, cleanFileTitle } from './src/utils/sources.ts';
 
 dotenv.config();
 
@@ -118,7 +119,7 @@ async function askGeminiJson(prompt: string | any[], validate: (data: any) => bo
 
 // API: Generate Deck with Gemini AI
 app.post('/api/generate-deck', async (req, res) => {
-  const { topic, tone, themeId, slideCount, audience = 'General audience', autoTheme, style: rawStyle, rubric, talkMinutes, groupMembers, courseMaterial } = req.body || {};
+  const { topic, tone, themeId, slideCount, audience = 'General audience', autoTheme, style: rawStyle, rubric, talkMinutes, groupMembers, courseMaterial, sourcesSlide } = req.body || {};
   const style: 'classic' | 'cinematic' | 'showcase' | 'morph' = ['cinematic', 'showcase', 'morph'].includes(rawStyle) ? rawStyle : 'classic';
 
   if (!topic || typeof topic !== 'string' || !topic.trim()) {
@@ -190,6 +191,13 @@ app.post('/api/generate-deck', async (req, res) => {
 
     const checks = buildChecks(requirements, slides, blueprint);
 
+    // APA Sources slide at the end (on unless the student turned it off). It keeps only the
+    // course files' cleaned-up titles — never their contents.
+    if (sourcesSlide !== false) {
+      slides.push(makeSourcesSlide(files.map((f) => cleanFileTitle(f.name) + (f.name.match(/\.(pptx|docx|pdf|txt|md)$/i)?.[0] || ''))));
+      checks.push({ label: 'Sources slide added (APA) — updates when you change photos', passed: true });
+    }
+
     return res.json({
       title: requirements.deckTitle,
       subtitle: requirements.deckSubtitle || `${requirements.slideCount}-slide presentation`,
@@ -255,7 +263,7 @@ app.post('/api/export-pptx', async (req, res) => {
         const i = next++;
         const s = slides[i];
         // Styled decks always use the photo; classic data slides draw a chart instead
-        if (s.visualMode === '3d-model' || (s.visualMode === 'data-diagram' && (!deck.style || deck.style === 'classic'))) continue;
+        if (s.layout === 'references' || s.visualMode === '3d-model' || (s.visualMode === 'data-diagram' && (!deck.style || deck.style === 'classic'))) continue;
         const url = s.imageUrl || getStockImageForSlide(s.title || '', s.eyebrow || '', s.content || '', i, undefined, s.imageSearchQuery, s.visualSubject).url;
         images[i] = await fetchSlideImage(url);
       }

@@ -28,9 +28,10 @@ interface Props {
 /** Slide roles: cover, contents, content pages, closing. */
 export function morphRoles(slides: Slide[]) {
   const agenda = slides.findIndex((s, i) => i > 0 && i < 3 && s.layout === 'grid-cards');
-  const last = slides.length - 1;
+  let last = slides.length - 1;
+  while (last > 0 && slides[last].layout === 'references') last--; // the Sources slide sits after the closing
   const closing = last > 1 && slides[last].layout === 'big-statement' ? last : -1;
-  const content = slides.map((_, i) => i).filter((i) => i !== 0 && i !== agenda && i !== closing);
+  const content = slides.map((_, i) => i).filter((i) => i !== 0 && i !== agenda && i !== closing && slides[i].layout !== 'references');
   return { agenda, closing, content };
 }
 

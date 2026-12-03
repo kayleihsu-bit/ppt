@@ -4,6 +4,7 @@ import { ThreeCanvas } from './ThreeCanvas';
 import { ThemeDecor } from './ThemeDecor';
 import { MetricChart } from './MetricChart';
 import { StyledSlide } from './StyledSlide';
+import { SourcesSlide } from './SourcesSlide';
 import { themeCssVars, getResolved } from '../data/themes';
 import { searchImages, ImageResult } from '../utils/imageSearchClient';
 import { getStockImageForSlide, CURATED_STOCK_PHOTOS, ALL_STOCK_PHOTOS } from '../utils/stockImages';
@@ -363,7 +364,16 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
 
       {/* Main Slide Presentation Stage: 16:9 Aspect Ratio Frame */}
       <div className="flex-1 relative flex items-center justify-center p-3 sm:p-5 overflow-hidden">
-        {deck?.style && deck.style !== 'classic' ? (
+        {slide.layout === 'references' ? (
+          <div className="w-full max-w-5xl space-y-2">
+            <div className="rounded-2xl overflow-hidden shadow-xl border border-stone-200/90">
+              <SourcesSlide slide={slide} slides={deck?.slides || [slide]} brand={deck?.brand} theme={theme} matchTheme={!deck?.style || deck.style === 'classic'} />
+            </div>
+            <div className="text-[11px] text-stone-500 px-1">
+              The reference list is built from your photos, logo and course files — change a photo and it updates. Add your own books or articles in the speaker notes, or edit the list after exporting to PowerPoint.
+            </div>
+          </div>
+        ) : deck?.style && deck.style !== 'classic' ? (
           <div className="w-full max-w-5xl space-y-2">
             <div className="rounded-2xl overflow-hidden shadow-xl border border-stone-200/90">
               <StyledSlide

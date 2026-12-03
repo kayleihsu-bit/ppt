@@ -4,6 +4,7 @@
 import zlib from 'zlib';
 import type { PresentationDeck, Slide, ThemeConfig } from '../src/types/presentation.ts';
 import { getResolved, luminance } from '../src/data/themes.ts';
+import { buildReferences, italicParts } from '../src/utils/sources.ts';
 
 // ---------------------------------------------------------------- ZIP writer
 const CRC_TABLE = (() => {
@@ -166,7 +167,9 @@ interface Para {
   align?: 'l' | 'ctr' | 'r';
   spaceAfter?: number; // points
   caps?: boolean;
-  runs?: { text: string; bold?: boolean; color?: string; size?: number }[];
+  /** Hanging indent in inches (APA reference lists) */
+  hang?: number;
+  runs?: { text: string; bold?: boolean; italic?: boolean; color?: string; size?: number }[];
 }
 
 function paraXml(p: Para): string {
@@ -176,10 +179,11 @@ function paraXml(p: Para): string {
     .map((r) => {
       const size = Math.round((r.size || p.size) * 100);
       const bold = r.bold ?? p.bold;
-      return `<a:r><a:rPr lang="en-US" sz="${size}"${bold ? ' b="1"' : ''}${p.italic ? ' i="1"' : ''}${p.caps ? ' cap="all"' : ''} dirty="0"><a:solidFill>${color(r.color || p.color)}</a:solidFill><a:latin typeface="${esc(p.font)}"/><a:cs typeface="${esc(p.font)}"/></a:rPr><a:t>${esc(r.text)}</a:t></a:r>`;
+      return `<a:r><a:rPr lang="en-US" sz="${size}"${bold ? ' b="1"' : ''}${(r as any).italic ?? p.italic ? ' i="1"' : ''}${p.caps ? ' cap="all"' : ''} dirty="0"><a:solidFill>${color(r.color || p.color)}</a:solidFill><a:latin typeface="${esc(p.font)}"/><a:cs typeface="${esc(p.font)}"/></a:rPr><a:t>${esc(r.text)}</a:t></a:r>`;
     })
     .join('');
-  return `<a:p><a:pPr algn="${p.align || 'l'}"><a:spcAft><a:spcPts val="${Math.round((p.spaceAfter ?? 4) * 100)}"/></a:spcAft></a:pPr>${rXml || '<a:endParaRPr lang="en-US"/>'}</a:p>`;
+  const hang = p.hang ? ` marL="${Math.round(p.hang * 914400)}" indent="-${Math.round(p.hang * 914400)}"` : '';
+  return `<a:p><a:pPr algn="${p.align || 'l'}"${hang}><a:spcAft><a:spcPts val="${Math.round((p.spaceAfter ?? 4) * 100)}"/></a:spcAft></a:pPr>${rXml || '<a:endParaRPr lang="en-US"/>'}</a:p>`;
 }
 
 class SlideBuilder {
@@ -766,9 +770,10 @@ function layoutShowcase(sb: SlideBuilder, t: T, s: Slide, img: SlideImage | null
 // so PowerPoint's Morph transition glides them between slides like the template videos.
 function morphRoles(slides: Slide[]) {
   const agenda = slides.findIndex((s, i) => i > 0 && i < 3 && s.layout === 'grid-cards');
-  const last = slides.length - 1;
+  let last = slides.length - 1;
+  while (last > 0 && slides[last].layout === 'references') last--;
   const closing = last > 1 && slides[last].layout === 'big-statement' ? last : -1;
-  const content = slides.map((_, i) => i).filter((i) => i !== 0 && i !== agenda && i !== closing);
+  const content = slides.map((_, i) => i).filter((i) => i !== 0 && i !== agenda && i !== closing && slides[i].layout !== 'references');
   return { agenda, closing, content };
 }
 function darkenHex(hex: string, amt: number) {
@@ -895,8 +900,45 @@ function layoutMorph(sb: SlideBuilder, t: T, s: Slide, img: SlideImage | null, i
   }
 }
 
+// ---------------------------------------------------------------- Sources (APA) slide
+// The list is rebuilt from the deck at export, so it matches the photos actually used.
+function layoutReferences(sb: SlideBuilder, t: T, s: Slide, deck: PresentationDeck, style: string) {
+  const hf = fontName(t.headingFont);
+  const bf = fontName(t.bodyFont);
+  const own = style === 'classic';
+  const dark = own && t.isDark;
+  const bg = own ? null : t.isDark ? '#F4F4F2' : t.bg;
+  const ink = dark || !t.isDark ? t.textColor : '#1C1C1C';
+  const muted = dark || !t.isDark ? t.muted : '#5C5C5C';
+  if (bg) sb.rect(0, 0, SW, SH, { fill: bg });
+  sb.rect(0, 0, 0.15, SH, { fill: t.accent });
+  sb.text(1.0, 0.55, SW - 2, 0.35, [{ text: s.eyebrow || 'References', size: 11, color: t.accent, font: bf, bold: true, caps: true }]);
+  sb.text(1.0, 0.9, SW - 2, 0.9, [{ text: stars(s.title) || 'Sources', size: 36, color: ink, font: hf, bold: true }]);
+  const refs = buildReferences(deck.slides || [], deck.brand);
+  const two = refs.length > 7;
+  const size = refs.length > 14 ? 9 : refs.length > 9 ? 10.5 : 12;
+  const para = (r: string): Para => ({
+    text: r,
+    size,
+    color: ink,
+    font: bf,
+    hang: 0.3,
+    spaceAfter: size * 0.6,
+    runs: italicParts(r).map((p) => ({ text: p.text, italic: p.italic })),
+  });
+  const half = two ? Math.ceil(refs.length / 2) : refs.length;
+  const colW = two ? (SW - 2.4) / 2 : SW - 2;
+  sb.text(1.0, 2.0, colW, SH - 2.8, refs.slice(0, half).map(para));
+  if (two) sb.text(1.0 + colW + 0.4, 2.0, colW, SH - 2.8, refs.slice(half).map(para));
+  sb.text(1.0, SH - 0.55, SW - 2, 0.3, [{ text: 'APA 7th edition', size: 9, color: muted, font: bf }]);
+}
+
 function buildSlide(no: number, s: Slide, t: T, img: SlideImage | null, style: string = 'classic', total = 1, deck?: PresentationDeck, logo: SlideImage | null = null) {
   const sb = new SlideBuilder(no);
+  if (s.layout === 'references' && deck) {
+    layoutReferences(sb, t, s, deck, style);
+    return sb;
+  }
   if (style === 'morph' && deck) {
     layoutMorph(sb, t, s, img, no - 1, deck, logo);
     return sb;

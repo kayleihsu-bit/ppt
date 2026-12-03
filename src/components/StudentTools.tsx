@@ -1,18 +1,24 @@
 // Student tools on the prompt screen: course material, rubric, talk length and group members.
-import React, { useState } from 'react';
-import { ClipboardCheck, Timer, Users, ChevronDown, BookOpen, Lock, X } from 'lucide-react';
-import { readMaterial, MATERIAL_ACCEPT, type MaterialFile } from '../utils/courseMaterial';
+import React, { useMemo, useState } from 'react';
+import { ClipboardCheck, Timer, Users, ChevronDown, BookOpen, Lock, X, Eye } from 'lucide-react';
+import { readMaterial, prepareMaterial, MATERIAL_ACCEPT, type MaterialFile } from '../utils/courseMaterial';
 
 export interface StudentToolsValue {
   rubric: string;
   talkMinutes: string; // kept as text so the box can be empty
   groupMembers: string;
+  /** Extra names/companies to swap for placeholders in course material */
+  hideNames: string;
+  /** Only send the parts of the course files that match the topic */
+  reduce: boolean;
+  /** Add an APA Sources slide at the end */
+  sourcesSlide: boolean;
 }
 
-export const EMPTY_TOOLS: StudentToolsValue = { rubric: '', talkMinutes: '', groupMembers: '' };
+export const EMPTY_TOOLS: StudentToolsValue = { rubric: '', talkMinutes: '', groupMembers: '', hideNames: '', reduce: true, sourcesSlide: true };
 
 /** Turn the panel's values into the extra fields sent with the generate request. */
-export function toolsPayload(v: StudentToolsValue, materials: MaterialFile[] = []) {
+export function toolsPayload(v: StudentToolsValue, materials: MaterialFile[] = [], prompt = '') {
   const minutes = parseFloat(v.talkMinutes);
   const members = v.groupMembers.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
   return {
@@ -20,7 +26,9 @@ export function toolsPayload(v: StudentToolsValue, materials: MaterialFile[] = [
     ...(Number.isFinite(minutes) && minutes > 0 ? { talkMinutes: minutes } : {}),
     ...(members.length ? { groupMembers: members } : {}),
     // Course files go with this one request only (see server.ts) — they're never saved
-    ...(materials.length ? { courseMaterial: materials.map(({ name, kind, text, data }) => ({ name, kind, text, data })) } : {}),
+    // Remove (done on upload) → Replace names → Reduce to the topic, all on this device
+    ...(materials.length ? { courseMaterial: prepareMaterial(materials, { hide: v.hideNames, prompt, reduce: v.reduce }).files } : {}),
+    sourcesSlide: v.sourcesSlide,
   };
 }
 
@@ -30,9 +38,11 @@ interface Props {
   disabled?: boolean;
   materials: MaterialFile[];
   onMaterialsChange: (m: MaterialFile[]) => void;
+  /** The prompt, so "Reduce" can show which parts match */
+  prompt?: string;
 }
 
-export const StudentTools: React.FC<Props> = ({ value, onChange, disabled, materials, onMaterialsChange }) => {
+export const StudentTools: React.FC<Props> = ({ value, onChange, disabled, materials, onMaterialsChange, prompt = '' }) => {
   const active = [materials.length, value.rubric.trim(), value.talkMinutes.trim(), value.groupMembers.trim()].filter(Boolean).length;
   const [reading, setReading] = useState(false);
   const [fileError, setFileError] = useState('');
@@ -51,8 +61,16 @@ export const StudentTools: React.FC<Props> = ({ value, onChange, disabled, mater
     onMaterialsChange(next);
     setReading(false);
   };
-  const removedTotal = materials.reduce((n, m) => n + m.removed.emails + m.removed.phones + m.removed.ids, 0);
+  // Live preview of exactly what will leave this device
+  const prepared = useMemo(
+    () => (materials.length ? prepareMaterial(materials, { hide: value.hideNames, prompt, reduce: value.reduce }) : null),
+    [materials, value.hideNames, value.reduce, prompt]
+  );
+  const removedTotal = prepared?.removed || 0;
+  const hasText = materials.some((m) => m.kind === 'text');
+  const hasPdf = materials.some((m) => m.kind === 'pdf');
   const [open, setOpen] = useState(active > 0);
+  const [peek, setPeek] = useState(false);
   const set = (patch: Partial<StudentToolsValue>) => onChange({ ...value, ...patch });
   const box = 'w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-800 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-300 disabled:opacity-60';
   const label = 'flex items-center gap-1.5 text-[11px] font-semibold text-stone-700';
@@ -99,15 +117,73 @@ export const StudentTools: React.FC<Props> = ({ value, onChange, disabled, mater
                     </button>
                   </span>
                 ))}
-                {removedTotal > 0 && <span className="text-[11px] text-emerald-700">✓ {removedTotal} piece{removedTotal > 1 ? 's' : ''} of personal info removed</span>}
+              </div>
+            )}
+
+            {/* Remove · Replace · Reduce */}
+            {hasText && prepared && (
+              <div className="rounded-xl border border-stone-200 bg-white p-3 space-y-2.5">
+                <div className="grid sm:grid-cols-3 gap-2 text-[10.5px] leading-snug">
+                  <div className="rounded-lg bg-stone-50 px-2.5 py-2">
+                    <b className="block text-stone-800">1 · Remove</b>
+                    <span className="text-emerald-700">
+                      {removedTotal ? `✓ ${removedTotal} email${removedTotal > 1 ? 's' : ''}, phone or ID number${removedTotal > 1 ? 's' : ''} taken out` : '✓ No emails, phones or ID numbers found'}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-stone-50 px-2.5 py-2">
+                    <b className="block text-stone-800">2 · Replace</b>
+                    <span className="text-emerald-700">
+                      {prepared.replacedNames.length ? `✓ ${prepared.replacedNames.length} name${prepared.replacedNames.length > 1 ? 's' : ''} → Person A, B…` : 'No names found to swap'}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-stone-50 px-2.5 py-2">
+                    <b className="block text-stone-800">3 · Reduce</b>
+                    <span className={value.reduce ? 'text-emerald-700' : 'text-stone-500'}>
+                      {!value.reduce
+                        ? 'Off: sending everything'
+                        : prepared.kept < prepared.total
+                          ? `✓ Sending ${prepared.kept} of ${prepared.total} parts that match your topic`
+                          : prompt.trim()
+                            ? 'All parts match your topic'
+                            : 'Type your topic to trim the rest'}
+                    </span>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  disabled={disabled}
+                  value={value.hideNames}
+                  onChange={(e) => set({ hideNames: e.target.value })}
+                  placeholder="Other names to hide, e.g. your instructor, a client, a company (comma separated)"
+                  className={box}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 text-[11px] text-stone-700 cursor-pointer">
+                    <input type="checkbox" disabled={disabled} checked={value.reduce} onChange={(e) => set({ reduce: e.target.checked })} className="accent-amber-600" />
+                    Only send the parts that match my topic
+                  </label>
+                  <button type="button" onClick={() => setPeek(!peek)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-900">
+                    <Eye className="w-3.5 h-3.5" /> {peek ? 'Hide' : 'See exactly what will be sent'}
+                  </button>
+                </div>
+                {peek && (
+                  <div className="max-h-56 overflow-y-auto rounded-lg bg-stone-900 text-stone-100 p-3 text-[10.5px] leading-relaxed font-mono whitespace-pre-wrap">
+                    {prepared.files.map((f, i) => (
+                      <div key={i} className="mb-3">
+                        <div className="text-amber-300">▸ {f.name}</div>
+                        {f.kind === 'pdf' ? '(PDF — sent as the original file)' : f.text}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             <div className="flex gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[10.5px] leading-snug text-emerald-900">
               <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
               <div>
-                <b>Privacy:</b> files are read on your device, and emails, phone numbers and student/ID numbers are removed from PowerPoint, Word and text files before anything is sent. KayPoint uses them only to write this deck — they're <b>never saved</b> and are cleared as soon as the deck is made.{' '}
+                <b>Privacy:</b> PowerPoint, Word and text files are read on your device: contact details and ID numbers are <b>removed</b>, names are <b>replaced</b> with placeholders, and only the parts you need are sent (<b>reduce</b>). KayPoint uses them only to write this deck — they're <b>never saved</b> and are cleared as soon as the deck is made.{' '}
                 <span className="text-emerald-800/80">
-                  Heads up: on the free Gemini plan, Google may review what's sent to improve its AI, so don't upload exams, grades or other students' work. PDFs are sent as they are (the AI is told to skip personal info).
+                  Heads up: on the free Gemini plan, Google may review what's sent to improve its AI, so don't upload exams, grades or other students' work. PDFs are sent as they are (the AI is told to skip personal info){hasPdf ? ' — for full protection, upload the PowerPoint or Word version instead' : ''}.
                 </span>
               </div>
             </div>
@@ -165,6 +241,13 @@ export const StudentTools: React.FC<Props> = ({ value, onChange, disabled, mater
             </div>
           </div>
 
+          {/* Sources slide */}
+          <label className="flex items-start gap-2 text-[11px] text-stone-700 cursor-pointer">
+            <input type="checkbox" disabled={disabled} checked={value.sourcesSlide} onChange={(e) => set({ sourcesSlide: e.target.checked })} className="accent-amber-600 mt-0.5" />
+            <span>
+              <b>Add a Sources slide</b> <span className="text-stone-500">— APA references for every photo, logo and course file used, plus the AI tool. Updates by itself when you change a photo.</span>
+            </span>
+          </label>
         </div>
       )}
     </div>

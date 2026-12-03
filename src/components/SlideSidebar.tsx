@@ -1,6 +1,7 @@
 import React from 'react';
 import { Slide, SlideLayout, ThemeConfig, DeckStyle, DeckBrand } from '../types/presentation';
 import { StyledSlide } from './StyledSlide';
+import { SourcesSlide } from './SourcesSlide';
 import { getResolved } from '../data/themes';
 import {
   Plus,
@@ -39,6 +40,7 @@ const LAYOUT_NAMES: Record<string, string> = {
   comparison: 'Comparison',
   'grid-cards': 'Grid',
   'big-statement': 'Statement',
+  references: 'Sources',
 };
 
 /** A tiny drawing of the slide's real layout, so each thumbnail looks like its slide. */
@@ -271,7 +273,11 @@ export const SlideSidebar: React.FC<SlideSidebarProps> = ({
               </div>
 
               {/* Thumbnail: a mini version of the slide's actual layout */}
-              {theme && deckStyle && deckStyle !== 'classic' ? (
+              {theme && slide.layout === 'references' ? (
+                <div className="rounded-xl overflow-hidden border border-stone-200/80 shadow-2xs pointer-events-none">
+                  <SourcesSlide slide={slide} slides={slides} brand={deckBrand} theme={theme} matchTheme={!deckStyle || deckStyle === 'classic'} />
+                </div>
+              ) : theme && deckStyle && deckStyle !== 'classic' ? (
                 <div className="rounded-xl overflow-hidden border border-stone-200/80 shadow-2xs pointer-events-none">
                   <StyledSlide slide={slide} index={idx} total={slides.length} theme={theme} style={deckStyle} deckTitle={deckTitle} deck={{ slides, brand: deckBrand, title: deckTitle || '' }} />
                 </div>

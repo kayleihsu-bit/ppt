@@ -12,7 +12,8 @@ export type SlideLayout =
   | 'showcase-fullscreen'
   | 'comparison'
   | 'grid-cards'
-  | 'big-statement';
+  | 'big-statement'
+  | 'references';
 
 /** What a slide is FOR. The AI picks one (or the user asks for one) and the layout follows from it. */
 export type SlideKind =
@@ -134,6 +135,8 @@ export interface Slide {
   chartTitle?: string;
   /** Group mode: who presents this slide. */
   presenter?: string;
+  /** Sources slide: names of the course files used (the reference list itself is built from the deck). */
+  sources?: { courseFiles: string[] };
 }
 
 

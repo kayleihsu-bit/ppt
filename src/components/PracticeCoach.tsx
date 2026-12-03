@@ -21,6 +21,7 @@ const stem = (w: string) => w.replace(/(ing|ed|es|s|ly)$/, '').slice(0, 6);
 
 /** The key points we expect to hear on a slide: bullet titles, metric labels, column headings. */
 function keyPoints(s: Slide): string[] {
+  if (s.layout === 'references') return []; // Sources slide: nothing to say out loud
   const pts = [
     ...(s.bulletPoints || []).map((b) => b.title),
     ...(s.metrics || []).map((m) => m.label),
