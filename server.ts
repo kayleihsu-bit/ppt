@@ -263,7 +263,7 @@ app.post('/api/export-pptx', async (req, res) => {
         const i = next++;
         const s = slides[i];
         // Styled decks always use the photo; classic data slides draw a chart instead
-        if (s.layout === 'references' || s.visualMode === '3d-model' || (s.visualMode === 'data-diagram' && (!deck.style || deck.style === 'classic'))) continue;
+        if (s.layout === 'references' || s.layout === 'econ-graph' || s.visualMode === '3d-model' || (s.visualMode === 'data-diagram' && (!deck.style || deck.style === 'classic'))) continue;
         const url = s.imageUrl || getStockImageForSlide(s.title || '', s.eyebrow || '', s.content || '', i, undefined, s.imageSearchQuery, s.visualSubject).url;
         images[i] = await fetchSlideImage(url);
       }

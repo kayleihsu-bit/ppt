@@ -1,3 +1,4 @@
+import type { EconGraph } from '../utils/econGraphs';
 export type SlideLayout =
   | 'hero-split'
   | 'hero-full'
@@ -13,7 +14,8 @@ export type SlideLayout =
   | 'comparison'
   | 'grid-cards'
   | 'big-statement'
-  | 'references';
+  | 'references'
+  | 'econ-graph';
 
 /** What a slide is FOR. The AI picks one (or the user asks for one) and the layout follows from it. */
 export type SlideKind =
@@ -25,7 +27,8 @@ export type SlideKind =
   | 'quote'
   | 'comparison'
   | 'grid'
-  | 'statement';
+  | 'statement'
+  | 'graph';
 
 /** Overall look of a deck. Classic = the original layouts; the others redraw every slide. */
 export type DeckStyle = 'classic' | 'cinematic' | 'showcase' | 'morph';
@@ -135,6 +138,8 @@ export interface Slide {
   chartTitle?: string;
   /** Group mode: who presents this slide. */
   presenter?: string;
+  /** Economics diagram (supply & demand, cost curves, monopoly…) */
+  econGraph?: EconGraph;
   /** Sources slide: names of the course files used (the reference list itself is built from the deck). */
   sources?: { courseFiles: string[] };
 }

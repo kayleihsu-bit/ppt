@@ -5,6 +5,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import type { Slide, ThemeConfig, DeckStyle, PresentationDeck } from '../types/presentation';
 import { SourcesSlide } from './SourcesSlide';
+import { EconSlide } from './EconSlide';
 import { MorphSlide } from './MorphSlide';
 import { getResolved, luminance } from '../data/themes';
 import { getStockImageForSlide } from '../utils/stockImages';
@@ -59,6 +60,7 @@ function readableOnDark(hex: string): string {
 
 export const StyledSlide: React.FC<StyledSlideProps> = (props) => {
   const { slide, index, total, theme, animate, onUpdate, deck } = props;
+  if (slide.layout === 'econ-graph') return <EconSlide slide={slide} theme={theme} />;
   if (slide.layout === 'references') return <SourcesSlide slide={slide} slides={deck?.slides || [slide]} brand={deck?.brand} theme={theme} />;
   return props.style === 'morph' ? (
     <MorphSlide slide={slide} index={index} total={total} theme={theme} deck={deck} animate={animate} onUpdate={onUpdate} />

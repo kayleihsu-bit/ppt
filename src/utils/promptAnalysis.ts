@@ -39,7 +39,7 @@ export function slidesForMinutes(minutes: number): number {
   return Math.max(3, Math.min(MAX_SLIDES, Math.round(minutes * 0.9) + 1));
 }
 
-export const SLIDE_KINDS: SlideKind[] = ['hero', 'story', 'pillars', 'metrics', 'timeline', 'quote', 'comparison', 'grid', 'statement'];
+export const SLIDE_KINDS: SlideKind[] = ['hero', 'story', 'pillars', 'metrics', 'timeline', 'quote', 'comparison', 'grid', 'statement', 'graph'];
 
 /** Plain-English names, used in prompts to Gemini and in the UI. */
 export const KIND_LABELS: Record<SlideKind, string> = {
@@ -52,10 +52,12 @@ export const KIND_LABELS: Record<SlideKind, string> = {
   comparison: 'comparison (A vs B, pros & cons, before & after)',
   grid: 'grid of 4-6 cards (SWOT, agenda, features, team, FAQ)',
   statement: 'one big bold statement',
+  graph: 'economics graph (supply & demand, shifts, elasticity, price ceiling/floor, tax, surplus, cost curves, perfect competition, monopoly, externality, PPF)',
 };
 
 // Order matters: the first match wins, so specific formats come before broad ones.
 const KIND_WORDS: [SlideKind, RegExp][] = [
+  ['graph', /\b(supply (?:and|&) demand|demand curves?|supply curves?|equilibrium|elasticity|price (?:ceiling|floor)|deadweight|consumer surplus|producer surplus|cost curves?|marginal cost|average (?:total )?cost|perfect(?:ly)? competition|monopoly|externalit\w*|production possibilit\w*|ppf|econ(?:omics?)? (?:graph|diagram)s?)\b/i],
   ['grid', /\b(swot|agenda|table of contents|contents|2\s*x\s*2|matrix|grid|meet the team|team|faq|q\s*&\s*a|features?|benefits?|checklist|cards?)\b/i],
   ['comparison', /\b(compar\w*|vs\.?|versus|pros?\s*(?:and|&|\/)\s*cons?|before\s*(?:and|&|\/)\s*after|side[-\s]?by[-\s]?side|differences?|contrast\w*|two columns?)\b/i],
   ['timeline', /\b(timeline|road\s*map|history|process|steps?|step[-\s]by[-\s]step|phases?|milestones?|how[-\s]to|journey|evolution|stages?|flow\s*chart|workflow)\b/i],

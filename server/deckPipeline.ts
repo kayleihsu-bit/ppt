@@ -1,5 +1,6 @@
 // The deck-writing pipeline: understand the prompt -> plan every slide -> write -> normalise.
 // Kept separate from server.ts so the steps are easy to read and change.
+import { ECON_GRAPH_TYPES, normaliseEconGraph, guessEconGraph } from '../src/utils/econGraphs.ts';
 import {
   analyzePromptLocally,
   buildSlidePlan,
@@ -336,7 +337,7 @@ ${STYLE_RULES[style].plan ? `${STYLE_RULES[style].plan}
 ` : ''}
 PLANNING RULES:
 1. Exactly ${n} slides. Keep every fixed title and fixed format.
-2. Choose the format that fits the CONTENT: two options/sides -> comparison; order/history/steps -> timeline; numbers -> metrics; 4+ parallel items -> grid; a single powerful idea -> statement.
+2. Choose the format that fits the CONTENT: two options/sides -> comparison; order/history/steps -> timeline; numbers -> metrics; 4+ parallel items -> grid; a single powerful idea -> statement; an ECONOMICS idea (demand, supply, prices, elasticity, costs, competition, monopoly, government policy, externalities) -> graph. For economics topics include 1-3 graph slides, each with a different graph.
 3. Variety: never use the same format on more than 2 slides in a row; use at least 4 different formats when the deck has 6+ slides (unless the user fixed them).
 4. "angle": one sentence saying the specific point THIS slide makes. No two slides may make the same point. Be concrete (names, numbers, places, examples), never vague.
 5. "title" for free slides: a specific, punchy headline that states the point (e.g. "Drip Brews 4x More Cups per Hour"), not a label like "Overview" or "Key Points".
@@ -447,6 +448,7 @@ const KIND_RULES: Record<SlideKind, string> = {
   comparison: '"columns": exactly 2 objects {"heading": side name, "points": 3-5 short specific points}; the two sides must be compared on the SAME criteria in the same order; content = a one-sentence verdict or key difference.',
   grid: '4-6 bulletPoints; each "tag" is the category (for SWOT use exactly "Strength", "Weakness", "Opportunity", "Threat"; for an agenda use "01", "02"...; for features/team use a short label).',
   statement: 'content = ONE punchy line, max 16 words — the slide shows only this line, huge; subtitle = a short supporting line. bulletPoints: [].',
+  graph: `"econGraph": {"type": one of ${ECON_GRAPH_TYPES.map((t) => `"${t.id}"`).join(', ')}, "shift": "increase" or "decrease" (only for demand-shift/supply-shift), "item": what is bought/sold in 1-3 words (e.g. "Big Macs", "coffee", "labour"), "caption": one sentence saying what the graph shows for THIS topic}. Pick the graph that really explains this slide's point. content = 1-2 sentences linking the graph to the topic; 2-3 bulletPoints that walk through the graph (title = what happens, e.g. "Price rises to P₂"; desc = why, with the real-world example).`,
 };
 
 const BANNED = [
@@ -525,6 +527,7 @@ Respond ONLY with JSON:
       "chartTitle": "...",
       "columns": [{ "heading": "...", "points": ["...", "..."] }, { "heading": "...", "points": ["...", "..."] }],
       "quote": { "text": "...", "author": "...", "role": "..." },
+      "econGraph": { "type": "...", "shift": "...", "item": "...", "caption": "..." },
       "speakerNotes": "..."
     }
   ]
@@ -597,6 +600,7 @@ const KIND_TO_LAYOUT: Record<SlideKind, string> = {
   comparison: 'comparison',
   grid: 'grid-cards',
   statement: 'big-statement',
+  graph: 'econ-graph',
 };
 
 const STORY_LAYOUTS = ['hero-split', 'editorial-split', 'showcase-fullscreen'];
@@ -609,7 +613,7 @@ function pickLayout(kind: SlideKind, index: number, sequence: string[], storyCou
   return options[storyCount % options.length];
 }
 
-const BULLET_LIMIT: Record<SlideKind, number> = { hero: 0, story: 4, pillars: 3, metrics: 3, timeline: 6, quote: 0, comparison: 0, grid: 6, statement: 0 };
+const BULLET_LIMIT: Record<SlideKind, number> = { hero: 0, story: 4, pillars: 3, metrics: 3, timeline: 6, quote: 0, comparison: 0, grid: 6, statement: 0, graph: 3 };
 
 export function normaliseSlides(raw: any[], req: DeckRequirements, bp: Blueprint, sequence: string[]) {
   let storyCount = 0;
@@ -685,6 +689,7 @@ export function normaliseSlides(raw: any[], req: DeckRequirements, bp: Blueprint
       ...(req.presenters.length ? { presenter: presenterFor(idx, raw.length, req.presenters).name } : {}),
       transition: VALID_TRANSITIONS[idx % VALID_TRANSITIONS.length],
       visualMode,
+      ...(kind === 'graph' ? { econGraph: normaliseEconGraph(s.econGraph) || guessEconGraph(`${s.title || ''} ${s.content || ''} ${bp.slides[idx]?.angle || ''}`, req.topic) } : {}),
     };
   });
 }

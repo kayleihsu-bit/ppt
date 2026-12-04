@@ -5,6 +5,7 @@ import zlib from 'zlib';
 import type { PresentationDeck, Slide, ThemeConfig } from '../src/types/presentation.ts';
 import { getResolved, luminance } from '../src/data/themes.ts';
 import { buildReferences, italicParts } from '../src/utils/sources.ts';
+import { econGeometry, guessEconGraph, curveLabelSpots, GRAPH, gx, gy, roleColor, toneFill, centroid, graphAccent } from '../src/utils/econGraphs.ts';
 
 // ---------------------------------------------------------------- ZIP writer
 const CRC_TABLE = (() => {
@@ -222,6 +223,29 @@ class SlideBuilder {
     const ins = emu(o.inset ?? 0.05);
     this.shapes.push(
       `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(o.name || `Text ${id}`)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="${o.geom || 'rect'}"><a:avLst/></a:prstGeom>${o.fill ? `<a:solidFill>${color(o.fill)}</a:solidFill>` : '<a:noFill/>'}</p:spPr><p:txBody><a:bodyPr wrap="square" lIns="${ins}" tIns="${ins}" rIns="${ins}" bIns="${ins}" anchor="${o.anchor || 't'}"${o.vert ? ' vert="vert270"' : ''}><a:normAutofit/></a:bodyPr><a:lstStyle/>${paragraphs.map(paraXml).join('')}</p:txBody></p:sp>`
+    );
+  }
+
+  /** Freeform line or polygon through points (inches). Stays editable in PowerPoint. */
+  path(pts: [number, number][], o: { line?: string; lineW?: number; dash?: boolean; fill?: string; fillAlpha?: number; closed?: boolean; arrow?: boolean; name?: string } = {}) {
+    if (pts.length < 2) return;
+    const id = this.id++;
+    const xs = pts.map((p) => p[0]),
+      ys = pts.map((p) => p[1]);
+    const x0 = Math.min(...xs),
+      y0 = Math.min(...ys);
+    const w = Math.max(Math.max(...xs) - x0, 0.01),
+      h = Math.max(Math.max(...ys) - y0, 0.01);
+    const W = emu(w),
+      H = emu(h);
+    const pt = (p: [number, number]) => `<a:pt x="${emu(p[0] - x0)}" y="${emu(p[1] - y0)}"/>`;
+    const d = `<a:moveTo>${pt(pts[0])}</a:moveTo>${pts.slice(1).map((p) => `<a:lnTo>${pt(p)}</a:lnTo>`).join('')}${o.closed ? '<a:close/>' : ''}`;
+    const fill = o.fill ? `<a:solidFill>${color(o.fill, o.fillAlpha)}</a:solidFill>` : '<a:noFill/>';
+    const line = o.line
+      ? `<a:ln w="${Math.round((o.lineW || 1) * 12700)}" cap="rnd"><a:solidFill>${color(o.line)}</a:solidFill>${o.dash ? '<a:prstDash val="dash"/>' : ''}<a:round/>${o.arrow ? '<a:tailEnd type="triangle" w="med" len="med"/>' : ''}</a:ln>`
+      : '<a:ln><a:noFill/></a:ln>';
+    this.shapes.push(
+      `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(o.name || `Freeform ${id}`)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(x0)}" y="${emu(y0)}"/><a:ext cx="${W}" cy="${H}"/></a:xfrm><a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${W}" h="${H}"${o.fill ? '' : ' fill="none"'}>${d}</a:path></a:pathLst></a:custGeom>${fill}${line}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>`
     );
   }
 
@@ -933,8 +957,97 @@ function layoutReferences(sb: SlideBuilder, t: T, s: Slide, deck: PresentationDe
   sb.text(1.0, SH - 0.55, SW - 2, 0.3, [{ text: 'APA 7th edition', size: 9, color: muted, font: bf }]);
 }
 
+// ---------------------------------------------------------------- Economics graph slide
+// Curves, shaded areas and labels are real PowerPoint shapes, so the graph can be edited.
+function layoutEconGraph(sb: SlideBuilder, t: T, s: Slide, style: string) {
+  const hf = fontName(t.headingFont);
+  const bf = fontName(t.bodyFont);
+  const own = style === 'classic';
+  const dark = own && t.isDark;
+  const bg = own ? null : t.isDark ? '#F4F4F2' : t.bg;
+  const ink = dark || !t.isDark ? t.textColor : '#1C1C1C';
+  const muted = dark || !t.isDark ? t.muted : '#5C5C5C';
+  if (bg) sb.rect(0, 0, SW, SH, { fill: bg });
+  sb.rect(0, 0, 0.15, SH, { fill: t.accent });
+  // Left: explanation
+  const paras: Para[] = [];
+  if (s.eyebrow) paras.push({ text: s.eyebrow, size: 10, color: t.accent, font: bf, bold: true, caps: true, spaceAfter: 6 });
+  paras.push({ text: stars(s.title), size: s.title.length > 40 ? 24 : 28, color: ink, font: hf, bold: true, spaceAfter: 10 });
+  if (s.content) paras.push({ text: s.content, size: 13, color: muted, font: bf, spaceAfter: 12 });
+  (s.bulletPoints || []).slice(0, 3).forEach((b, i) => {
+    paras.push({ text: `${i + 1}. ${b.title}`, size: 13, color: ink, font: bf, bold: true, spaceAfter: 2 });
+    if (b.desc) paras.push({ text: b.desc, size: 11, color: muted, font: bf, spaceAfter: 8 });
+  });
+  sb.text(0.75, 0.6, 3.9, SH - 1.1, paras);
+
+  // Right: white card with the graph
+  const cx = 5.1,
+    cy = 0.5,
+    cw = SW - cx - 0.5,
+    ch = SH - 1.0;
+  sb.rect(cx, cy, cw, ch, { fill: '#FFFFFF', radius: 0.03, name: 'Graph card' });
+  const graph = s.econGraph || guessEconGraph(`${s.title} ${s.content}`);
+  const geo = econGeometry(graph);
+  const notes = [graph.caption, ...geo.notes.map((n) => n.text)].filter(Boolean).join(' · ');
+  const gw = cw - 0.4,
+    gh = Math.min(ch - (notes ? 0.8 : 0.3), (gw * GRAPH.H) / GRAPH.W);
+  const k = Math.min(gw / GRAPH.W, gh / GRAPH.H);
+  const ox = cx + (cw - GRAPH.W * k) / 2,
+    oy = cy + 0.15;
+  const X = (x: number) => ox + gx(x) * k,
+    Y = (y: number) => oy + gy(y) * k;
+  const pt = (u: number) => u * k * 72; // svg units -> points
+  const colors = { ink: '#1C1C1C', muted: '#8A8A8A', accent: graphAccent(t.accent) };
+  const label = (x: number, y: number, text: string, size: number, col: string, align: 'l' | 'ctr' | 'r' = 'l', bold = true) => {
+    const w = 2.2;
+    const left = align === 'l' ? x : align === 'r' ? x - w : x - w / 2;
+    sb.text(left, y - (pt(size) / 72) * 0.85, w, (pt(size) / 72) * 1.6, [{ text, size: pt(size), color: col, font: bf, bold, align }], { inset: 0 });
+  };
+
+  geo.areas.forEach((a) => {
+    sb.path(a.pts.map((p) => [X(p[0]), Y(p[1])] as [number, number]), { fill: toneFill(a.tone, colors), fillAlpha: 0.22, closed: true, name: a.label });
+    const c = centroid(a.pts);
+    label(X(c[0]), Y(c[1]) + 0.04, a.label, 13, colors.ink, 'ctr');
+  });
+  // axes
+  sb.path([[X(0), oy + (GRAPH.T - 6) * k], [X(0), Y(0)], [ox + (GRAPH.L + GRAPH.PW + 6) * k, Y(0)]], { line: colors.ink, lineW: 1.5, name: 'Axes' });
+  label(ox + (GRAPH.L + GRAPH.PW) * k, Y(0) + 40 * k, geo.xLabel, 15, colors.ink, 'r');
+  sb.text(ox + 4 * k, oy + GRAPH.T * k, 22 * k, GRAPH.PH * k * 0.9, [{ text: geo.yLabel, size: pt(15), color: colors.ink, font: bf, bold: true, align: 'r' }], { vert: true, inset: 0 });
+  // guides + ticks
+  geo.points.forEach((p) => {
+    if (p.guides) sb.path([[X(0), Y(p.at[1])], [X(p.at[0]), Y(p.at[1])], [X(p.at[0]), Y(0)]], { line: colors.muted, lineW: 0.8, dash: true });
+    if (p.xTick) label(X(p.at[0]), Y(0) + 18 * k, p.xTick, 13, colors.ink, 'ctr', false);
+    if (p.yTick) label(X(0) - 8 * k, Y(p.at[1]) + 4 * k, p.yTick, 13, colors.ink, 'r', false);
+  });
+  // curves
+  const spots = curveLabelSpots(geo);
+  geo.curves.forEach((c, i) => {
+    const col = roleColor(c.role, colors);
+    sb.path(c.pts.map((p) => [X(p[0]), Y(p[1])] as [number, number]), { line: col, lineW: 2.4, dash: c.dashed, name: c.label });
+    label(X(spots[i].x), Y(spots[i].y) + 5 * k, c.label, 14, col, spots[i].right ? 'r' : 'l');
+  });
+  geo.brackets.forEach((b) => {
+    const y = Y(b.y);
+    sb.path([[X(b.x1), y - 6 * k], [X(b.x1), y + 6 * k]], { line: colors.ink, lineW: 1.2 });
+    sb.path([[X(b.x1), y], [X(b.x2), y]], { line: colors.ink, lineW: 1.2 });
+    sb.path([[X(b.x2), y - 6 * k], [X(b.x2), y + 6 * k]], { line: colors.ink, lineW: 1.2 });
+    label((X(b.x1) + X(b.x2)) / 2, y + 20 * k, b.label, 14, '#DC2626', 'ctr');
+  });
+  geo.arrows.forEach((a) => sb.path([[X(a.from[0]), Y(a.from[1])], [X(a.to[0]), Y(a.to[1])]], { line: colors.ink, lineW: 1.6, arrow: true, name: 'Shift' }));
+  geo.points.forEach((p) => {
+    const r = 5.5 * k;
+    sb.rect(X(p.at[0]) - r, Y(p.at[1]) - r, r * 2, r * 2, { fill: colors.ink, geom: 'ellipse' });
+    if (p.label) label(X(p.at[0]) + (p.labelLeft ? -9 : 9) * k, Y(p.at[1]) - 9 * k, p.label, 13, colors.ink, p.labelLeft ? 'r' : 'l');
+  });
+  if (notes) sb.text(cx + 0.3, cy + ch - 0.62, cw - 0.6, 0.5, [{ text: notes, size: 11, color: '#4A4A4A', font: bf, align: 'ctr' }], { anchor: 'ctr' });
+}
+
 function buildSlide(no: number, s: Slide, t: T, img: SlideImage | null, style: string = 'classic', total = 1, deck?: PresentationDeck, logo: SlideImage | null = null) {
   const sb = new SlideBuilder(no);
+  if (s.layout === 'econ-graph') {
+    layoutEconGraph(sb, t, s, style);
+    return sb;
+  }
   if (s.layout === 'references' && deck) {
     layoutReferences(sb, t, s, deck, style);
     return sb;

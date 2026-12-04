@@ -6,6 +6,7 @@ import { MetricChart } from './MetricChart';
 import { TalkTimer } from './SlideExtras';
 import { PracticeCoach } from './PracticeCoach';
 import { SourcesSlide } from './SourcesSlide';
+import { EconSlide } from './EconSlide';
 import { themeCssVars, getResolved } from '../data/themes';
 import { getStockImageForSlide } from '../utils/stockImages';
 import {
@@ -324,6 +325,13 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       {/* Center Slide Stage Content - Non-overlapping layout */}
       <div className="relative z-10 flex-1 flex items-center justify-center px-8 md:px-14 py-4 overflow-y-auto">
         <div className="w-full max-w-6xl transition-all duration-500 ease-out">
+          {/* ECONOMICS GRAPH */}
+          {currentSlide.layout === 'econ-graph' && (
+            <div className="w-full max-h-[78vh] aspect-[16/9] mx-auto rounded-3xl overflow-hidden shadow-2xl">
+              <EconSlide slide={currentSlide} theme={theme} matchTheme />
+            </div>
+          )}
+
           {/* SOURCES (APA) */}
           {currentSlide.layout === 'references' && (
             <div className="w-full max-h-[78vh] aspect-[16/9] mx-auto rounded-3xl overflow-hidden shadow-2xl">
@@ -332,7 +340,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
           )}
 
           {/* Eyebrow badge */}
-          <div className={`font-mono text-xs uppercase tracking-widest text-amber-400 mb-3 ${currentSlide.layout === 'references' ? 'hidden' : ''}`}>
+          <div className={`font-mono text-xs uppercase tracking-widest text-amber-400 mb-3 ${currentSlide.layout === 'references' || currentSlide.layout === 'econ-graph' ? 'hidden' : ''}`}>
             {currentSlide.eyebrow || `SECTION 0${currentSlideIndex + 1}`}
           </div>
 

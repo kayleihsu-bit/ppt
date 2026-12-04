@@ -5,6 +5,8 @@ import { ThemeDecor } from './ThemeDecor';
 import { MetricChart } from './MetricChart';
 import { StyledSlide } from './StyledSlide';
 import { SourcesSlide } from './SourcesSlide';
+import { EconSlide } from './EconSlide';
+import { ECON_GRAPH_TYPES, guessEconGraph, type EconGraphType } from '../utils/econGraphs';
 import { themeCssVars, getResolved } from '../data/themes';
 import { searchImages, ImageResult } from '../utils/imageSearchClient';
 import { getStockImageForSlide, CURATED_STOCK_PHOTOS, ALL_STOCK_PHOTOS } from '../utils/stockImages';
@@ -92,6 +94,7 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
     { id: 'comparison', label: 'Comparison', icon: '⇄' },
     { id: 'grid-cards', label: 'Grid', icon: '▦' },
     { id: 'big-statement', label: 'Statement', icon: '❗' },
+    { id: 'econ-graph', label: 'Econ Graph', icon: '📈' },
   ];
 
   // Title boxes grow with the title (1-3 lines) so long titles are never cut off
@@ -280,7 +283,13 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
           {layouts.map((l) => (
             <button
               key={l.id}
-              onClick={() => onUpdateSlide({ layout: l.id })}
+              onClick={() =>
+                onUpdateSlide(
+                  l.id === 'econ-graph' && !slide.econGraph
+                    ? { layout: l.id, econGraph: guessEconGraph(`${slide.title} ${slide.content} ${(slide.bulletPoints || []).map((b) => b.title).join(' ')}`) }
+                    : { layout: l.id }
+                )
+              }
               className={`px-2.5 py-1 rounded-lg text-xs font-sans transition-all flex items-center gap-1.5 ${
                 slide.layout === l.id
                   ? 'bg-amber-100 text-amber-900 border border-amber-300 font-semibold shadow-xs'
@@ -364,7 +373,38 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
 
       {/* Main Slide Presentation Stage: 16:9 Aspect Ratio Frame */}
       <div className="flex-1 relative flex items-center justify-center p-3 sm:p-5 overflow-hidden">
-        {slide.layout === 'references' ? (
+        {slide.layout === 'econ-graph' ? (
+          <div className="w-full max-w-5xl space-y-2">
+            <div className="rounded-2xl overflow-hidden shadow-xl border border-stone-200/90">
+              <EconSlide slide={slide} theme={theme} matchTheme={!deck?.style || deck.style === 'classic'} />
+            </div>
+            {!isReadOnly && (() => {
+              const g = slide.econGraph || guessEconGraph(`${slide.title} ${slide.content}`);
+              const set = (patch: Partial<typeof g>) => onUpdateSlide({ econGraph: { ...g, ...patch } });
+              const field = 'rounded-lg border border-stone-200 bg-white px-2 py-1 text-xs text-stone-800 focus:outline-none focus:ring-2 focus:ring-amber-300';
+              return (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white/80 border border-stone-200 px-3 py-2 text-[11px] text-stone-600">
+                  <span className="font-semibold text-stone-800">📈 Graph:</span>
+                  <select value={g.type} onChange={(e) => set({ type: e.target.value as EconGraphType })} className={field}>
+                    {ECON_GRAPH_TYPES.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label} — {t.hint}
+                      </option>
+                    ))}
+                  </select>
+                  {(g.type === 'demand-shift' || g.type === 'supply-shift') && (
+                    <select value={g.shift || 'increase'} onChange={(e) => set({ shift: e.target.value as 'increase' | 'decrease' })} className={field}>
+                      <option value="increase">Increase (shifts right)</option>
+                      <option value="decrease">Decrease (shifts left)</option>
+                    </select>
+                  )}
+                  <input value={g.item || ''} onChange={(e) => set({ item: e.target.value })} placeholder="Product, e.g. Big Macs" className={`${field} w-36`} />
+                  <input value={g.caption || ''} onChange={(e) => set({ caption: e.target.value })} placeholder="One-line caption under the graph" className={`${field} flex-1 min-w-[180px]`} />
+                </div>
+              );
+            })()}
+          </div>
+        ) : slide.layout === 'references' ? (
           <div className="w-full max-w-5xl space-y-2">
             <div className="rounded-2xl overflow-hidden shadow-xl border border-stone-200/90">
               <SourcesSlide slide={slide} slides={deck?.slides || [slide]} brand={deck?.brand} theme={theme} matchTheme={!deck?.style || deck.style === 'classic'} />

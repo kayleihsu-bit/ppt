@@ -2,6 +2,7 @@ import React from 'react';
 import { Slide, SlideLayout, ThemeConfig, DeckStyle, DeckBrand } from '../types/presentation';
 import { StyledSlide } from './StyledSlide';
 import { SourcesSlide } from './SourcesSlide';
+import { EconSlide } from './EconSlide';
 import { getResolved } from '../data/themes';
 import {
   Plus,
@@ -41,6 +42,7 @@ const LAYOUT_NAMES: Record<string, string> = {
   'grid-cards': 'Grid',
   'big-statement': 'Statement',
   references: 'Sources',
+  'econ-graph': 'Econ graph',
 };
 
 /** A tiny drawing of the slide's real layout, so each thumbnail looks like its slide. */
@@ -273,7 +275,11 @@ export const SlideSidebar: React.FC<SlideSidebarProps> = ({
               </div>
 
               {/* Thumbnail: a mini version of the slide's actual layout */}
-              {theme && slide.layout === 'references' ? (
+              {theme && slide.layout === 'econ-graph' ? (
+                <div className="rounded-xl overflow-hidden border border-stone-200/80 shadow-2xs pointer-events-none">
+                  <EconSlide slide={slide} theme={theme} matchTheme={!deckStyle || deckStyle === 'classic'} />
+                </div>
+              ) : theme && slide.layout === 'references' ? (
                 <div className="rounded-xl overflow-hidden border border-stone-200/80 shadow-2xs pointer-events-none">
                   <SourcesSlide slide={slide} slides={slides} brand={deckBrand} theme={theme} matchTheme={!deckStyle || deckStyle === 'classic'} />
                 </div>
