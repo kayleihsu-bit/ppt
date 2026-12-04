@@ -3,7 +3,8 @@ import { PresentationDeck, ThemeConfig } from '../types/presentation';
 import { ThreeCanvas } from './ThreeCanvas';
 import { ThemeDecor } from './ThemeDecor';
 import { MetricChart } from './MetricChart';
-import { TalkTimer } from './SlideExtras';
+import { TalkTimer, PresenterTab } from './SlideExtras';
+import { presenterList, presenterColor, memberSlides, stepSlide } from '../utils/group';
 import { PracticeCoach } from './PracticeCoach';
 import { SourcesSlide } from './SourcesSlide';
 import { EconSlide } from './EconSlide';
@@ -37,6 +38,12 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
   onExit,
 }) => {
   const [currentSlideIndex, setCurrentSlideIndex] = useState(initialSlideIndex);
+  // "Practise my part only": skip the other members' slides
+  const [solo, setSolo] = useState<string | null>(null);
+  const members = presenterList(deck.slides, deck.presenters);
+  const soloRef = useRef<string | null>(null);
+  soloRef.current = solo;
+  const step = (dir: 1 | -1) => setCurrentSlideIndex((prev) => stepSlide(deck.slides, prev, dir, soloRef.current));
   const [showNotes, setShowNotes] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
   const [laserActive, setLaserActive] = useState(false);
@@ -71,10 +78,10 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
         e.preventDefault();
-        setCurrentSlideIndex((prev) => Math.min(prev + 1, deck.slides.length - 1));
+        step(1);
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
-        setCurrentSlideIndex((prev) => Math.max(prev - 1, 0));
+        step(-1);
       } else if (e.key === 'Escape') {
         onExit();
       } else if (e.key.toLowerCase() === 'n') {
@@ -243,9 +250,33 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     >
       <ThemeDecor theme={theme} />
       {/* Practice timer + who's presenting (group mode) */}
-      <TalkTimer minutes={deck.talkMinutes} index={currentSlideIndex} total={deck.slides.length} presenter={currentSlide.presenter} />
+      {solo ? (
+        <TalkTimer
+          key={solo}
+          minutes={deck.talkMinutes ? deck.talkMinutes / Math.max(1, members.length) : undefined}
+          index={Math.max(0, memberSlides(deck.slides, solo).indexOf(currentSlideIndex))}
+          total={memberSlides(deck.slides, solo).length || 1}
+          presenter={solo}
+        />
+      ) : (
+        <TalkTimer minutes={deck.talkMinutes} index={currentSlideIndex} total={deck.slides.length} presenter={currentSlide.presenter} />
+      )}
+      {/* Whose part this is (group mode) */}
+      <PresenterTab name={currentSlide.presenter} color={presenterColor(currentSlide.presenter, members)} part={members.indexOf(currentSlide.presenter || '') + 1} parts={members.length} />
       {/* Voice-only rehearsal coach (sits above the Next button) */}
-      <PracticeCoach slides={deck.slides} index={currentSlideIndex} talkMinutes={deck.talkMinutes} bottom={88} />
+      <PracticeCoach
+        slides={deck.slides}
+        index={currentSlideIndex}
+        talkMinutes={deck.talkMinutes}
+        bottom={88}
+        presenters={members}
+        solo={solo}
+        onSolo={(name) => {
+          setSolo(name);
+          const first = name ? memberSlides(deck.slides, name)[0] : undefined;
+          if (first !== undefined) setCurrentSlideIndex(first);
+        }}
+      />
       {/* Virtual Laser Pointer Dot */}
       {laserActive && (
         <div
@@ -730,7 +761,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       {/* Bottom Floating Navigation Controls */}
       <div className="relative z-20 flex items-center justify-between px-8 py-5 bg-gradient-to-t from-black/80 via-black/40 to-transparent">
         <button
-          onClick={() => setCurrentSlideIndex((prev) => Math.max(prev - 1, 0))}
+          onClick={() => step(-1)}
           disabled={currentSlideIndex === 0}
           className="flex items-center gap-2 px-4 py-2 rounded-xl bg-stone-900/80 border border-stone-700 text-xs font-medium text-stone-300 hover:text-white disabled:opacity-30 transition-all"
         >
@@ -755,7 +786,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
 
         <button
           onClick={() =>
-            setCurrentSlideIndex((prev) => Math.min(prev + 1, deck.slides.length - 1))
+            step(1)
           }
           disabled={currentSlideIndex === deck.slides.length - 1}
           className="flex items-center gap-2 px-4 py-2 rounded-xl bg-stone-900/80 border border-stone-700 text-xs font-medium text-stone-300 hover:text-white disabled:opacity-30 transition-all"

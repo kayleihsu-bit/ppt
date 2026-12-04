@@ -5,6 +5,7 @@ import zlib from 'zlib';
 import type { PresentationDeck, Slide, ThemeConfig } from '../src/types/presentation.ts';
 import { getResolved, luminance } from '../src/data/themes.ts';
 import { buildReferences, italicParts } from '../src/utils/sources.ts';
+import { presenterList, presenterColor } from '../src/utils/group.ts';
 import { econGeometry, guessEconGraph, curveLabelSpots, GRAPH, gx, gy, roleColor, toneFill, centroid, graphAccent } from '../src/utils/econGraphs.ts';
 
 // ---------------------------------------------------------------- ZIP writer
@@ -1148,6 +1149,13 @@ export async function buildPptx(deck: PresentationDeck, theme: ThemeConfig, imag
     const no = i + 1;
     const style = deck.style || 'classic';
     const sb = buildSlide(no, s, t, s.visualMode === '3d-model' ? null : images[i] || null, style, slides.length, deck, logo);
+    // Group mode: a coloured tab on the right edge with the presenter's name
+    if (s.presenter) {
+      const members = presenterList(slides, deck.presenters);
+      const col = presenterColor(s.presenter, members);
+      sb.rect(SW - 0.32, SH / 2 - 1.1, 0.4, 2.2, { fill: col, radius: 0.3, name: `Presenter: ${s.presenter}` });
+      sb.text(SW - 0.32, SH / 2 - 1.1, 0.32, 2.2, [{ text: s.presenter, size: 10, color: '#FFFFFF', font: fontName(t.bodyFont), bold: true, align: 'ctr' }], { vert: true, anchor: 'ctr', inset: 0.02 });
+    }
     // Styled decks get Morph between slides (not on the first slide)
     const transition = style !== 'classic' && no > 1 ? MORPH_TRANSITION : '';
     files.push({ name: `ppt/slides/slide${no}.xml`, data: sb.xml(style === 'cinematic' ? '<a:solidFill><a:srgbClr val="000000"/></a:solidFill>' : style === 'morph' ? `<a:solidFill>${color(t.isDark ? '#F3F5F8' : t.bg)}</a:solidFill>` : bgXml, transition) });

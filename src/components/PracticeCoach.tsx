@@ -48,20 +48,45 @@ function countFillers(text: string): Record<string, number> {
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
+/** Words shown on the slide (to notice when someone reads it out word for word). */
+function slideText(s: Slide): string {
+  return [s.title, s.subtitle, s.content, ...(s.bulletPoints || []).flatMap((b) => [b.title, b.desc]), ...(s.columns || []).flatMap((c) => [c.heading, ...(c.points || [])])].join(' ');
+}
+/** Share of the slide's 4-word phrases that were said exactly. */
+function readAloudShare(slide: Slide, transcript: string): number {
+  const sw = words(slideText(slide).replace(/\*/g, ''));
+  if (sw.length < 14) return 0;
+  const spoken = ` ${words(transcript).join(' ')} `;
+  let hits = 0,
+    total = 0;
+  for (let i = 0; i + 4 <= sw.length; i += 2) {
+    total++;
+    if (spoken.includes(` ${sw.slice(i, i + 4).join(' ')} `)) hits++;
+  }
+  return total ? hits / total : 0;
+}
+
 interface Props {
   slides: Slide[];
   index: number;
   talkMinutes?: number;
+  /** Group mode: members in speaking order */
+  presenters?: string[];
+  /** "Practise my part only": the member whose slides are rehearsed (others are skipped) */
+  solo?: string | null;
+  onSolo?: (name: string | null) => void;
   /** Distance from the bottom of the screen, so it clears other controls */
   bottom?: number;
 }
 
-export const PracticeCoach: React.FC<Props> = ({ slides, index, talkMinutes, bottom = 16 }) => {
+export const PracticeCoach: React.FC<Props> = ({ slides, index, talkMinutes, bottom = 16, presenters = [], solo = null, onSolo }) => {
   const Rec: any = typeof window !== 'undefined' ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
   const [on, setOn] = useState(false);
   const [error, setError] = useState('');
   const [live, setLive] = useState('');
   const [report, setReport] = useState<SlideStats[] | null>(null);
+  const [liveFillers, setLiveFillers] = useState<Record<string, number>>({});
+  const [flash, setFlash] = useState('');
   const stats = useRef<SlideStats[]>([]);
   const current = useRef(index);
   const since = useRef(Date.now());
@@ -88,6 +113,7 @@ export const PracticeCoach: React.FC<Props> = ({ slides, index, talkMinutes, bot
     if (!Rec) return;
     setError('');
     setReport(null);
+    setLiveFillers({});
     stats.current = blank();
     current.current = index;
     since.current = Date.now();
@@ -104,6 +130,18 @@ export const PracticeCoach: React.FC<Props> = ({ slides, index, talkMinutes, bot
           if (s) {
             s.transcript += ` ${text}`;
             s.words += words(text).length;
+          }
+          // Live filler-word feedback while you talk
+          const f = countFillers(text);
+          const keys = Object.keys(f);
+          if (keys.length) {
+            setLiveFillers((prev) => {
+              const next = { ...prev };
+              keys.forEach((k) => (next[k] = (next[k] || 0) + f[k]));
+              return next;
+            });
+            setFlash(`"${keys[0]}"`);
+            setTimeout(() => setFlash(''), 1400);
           }
         } else interim += text;
       }
@@ -169,29 +207,39 @@ export const PracticeCoach: React.FC<Props> = ({ slides, index, talkMinutes, bot
 
   // ---------------------------------------------------------------- report
   if (report) {
-    const total = report.reduce((n, s) => n + s.seconds, 0);
-    const totalWords = report.reduce((n, s) => n + s.words, 0);
+    const inScope = (i: number) => !solo || slides[i]?.presenter === solo;
+    const groupSize = Math.max(1, presenters.length);
+    const target = talkMinutes ? (solo ? talkMinutes / groupSize : talkMinutes) : 0;
+    const total = report.reduce((n, s, i) => n + (inScope(i) ? s.seconds : 0), 0);
+    const totalWords = report.reduce((n, s, i) => n + (inScope(i) ? s.words : 0), 0);
     const wpm = total > 5 ? Math.round(totalWords / (total / 60)) : 0;
     const fillerTotals: Record<string, number> = {};
-    report.forEach((s) => Object.entries(s.fillers).forEach(([k, v]) => (fillerTotals[k] = (fillerTotals[k] || 0) + (v as number))));
+    report.forEach((s, i) => inScope(i) && Object.entries(s.fillers).forEach(([k, v]) => (fillerTotals[k] = (fillerTotals[k] || 0) + (v as number))));
     const fillerCount = Object.values(fillerTotals).reduce((a, b) => a + b, 0);
-    const rows = report.map((s, i) => {
-      const spoken = new Set(words(s.transcript).map(stem));
-      const pts = keyPoints(slides[i]);
-      const missed = pts.filter((p) => !pointCovered(p, spoken));
-      return { i, s, pts, missed, wpm: s.seconds > 5 ? Math.round(s.words / (s.seconds / 60)) : 0 };
-    });
+    const rows = report
+      .map((s, i) => {
+        const spoken = new Set(words(s.transcript).map(stem));
+        const pts = keyPoints(slides[i]);
+        const missed = pts.filter((p) => !pointCovered(p, spoken));
+        const reading = readAloudShare(slides[i], s.transcript) >= 0.35;
+        return { i, s, pts, missed, reading, wpm: s.seconds > 5 ? Math.round(s.words / (s.seconds / 60)) : 0 };
+      })
+      .filter((r) => inScope(r.i));
     const practised = rows.filter((r) => r.s.seconds >= 3);
     const tips: string[] = [];
-    if (talkMinutes) {
-      const diff = total - talkMinutes * 60;
-      if (diff > 45) tips.push(`You ran ${fmt(diff)} over your ${talkMinutes}-minute target — trim the slides where you spent longest.`);
-      else if (diff < -60) tips.push(`You finished ${fmt(-diff)} early — expand on your key examples.`);
-      else tips.push(`Great timing — within your ${talkMinutes}-minute target.`);
+    if (target) {
+      const diff = total - target * 60;
+      const what = solo ? `your ${fmt(target * 60)} share` : `your ${fmt(target * 60)} target`;
+      if (diff > 30) tips.push(`You ran ${fmt(diff)} over ${what} — trim the slides where you spent longest.`);
+      else if (diff < -30) tips.push(`You finished ${fmt(-diff)} short of ${what} — expand on your examples.`);
+      else tips.push(`Great timing — right on ${what}.`);
     }
+    const readSlides = rows.filter((r) => r.reading && r.s.seconds >= 3);
+    if (readSlides.length) tips.push(`It sounds like you read slide ${readSlides.map((r) => r.i + 1).join(', ')} word for word. Say it in your own words and add an example — many rubrics mark down reading.`);
     if (wpm > 170) tips.push(`You spoke fast (${wpm} words/min). Aim for 130–160 so people can follow.`);
     else if (wpm && wpm < 110) tips.push(`You spoke slowly (${wpm} words/min). Aim for 130–160 to keep energy up.`);
     else if (wpm) tips.push(`Good pace: ${wpm} words/min.`);
+    if (fillerCount > 0 && fillerCount < 5) tips.push(`Only ${fillerCount} filler word${fillerCount > 1 ? 's' : ''} — nice and clean.`);
     if (fillerCount >= 5) {
       const top = Object.entries(fillerTotals).sort((a, b) => b[1] - a[1])[0];
       tips.push(`${fillerCount} filler words — mostly "${top[0]}". Try a short pause instead.`);
@@ -207,7 +255,7 @@ export const PracticeCoach: React.FC<Props> = ({ slides, index, talkMinutes, bot
               <div className="text-xs font-semibold uppercase tracking-widest text-amber-600">Practice report</div>
               <div className="text-2xl font-bold mt-1">
                 {fmt(total)}
-                {talkMinutes ? <span className="text-base font-normal text-stone-500"> / {fmt(talkMinutes * 60)} target</span> : null}
+                {target ? <span className="text-base font-normal text-stone-500"> / {fmt(target * 60)} {solo ? `${solo}'s share` : 'target'}</span> : null}
               </div>
             </div>
             <button onClick={() => setReport(null)} className="p-2 rounded-full hover:bg-stone-100" title="Close (the transcript is discarded)">
@@ -253,6 +301,7 @@ export const PracticeCoach: React.FC<Props> = ({ slides, index, talkMinutes, bot
                   </span>
                 </div>
                 {r.s.seconds >= 3 && r.missed.length > 0 && <div className="mt-1 text-amber-700">Missed: {r.missed.join(' · ')}</div>}
+                {r.s.seconds >= 3 && r.reading && <div className="mt-0.5 text-red-600">Read word-for-word from the slide — explain it in your own words</div>}
                 {r.s.seconds >= 3 && Object.keys(r.s.fillers).length > 0 && (
                   <div className="mt-0.5 text-stone-500">
                     Fillers: {Object.entries(r.s.fillers).map(([k, v]) => `"${k}" ×${v}`).join(', ')}
@@ -274,6 +323,26 @@ export const PracticeCoach: React.FC<Props> = ({ slides, index, talkMinutes, bot
     <div className="fixed right-4 z-[70] flex flex-col items-end gap-2" style={{ bottom }} onClick={stopClicks} onMouseMove={stopClicks} onKeyDown={stopClicks}>
       {error && <div className="max-w-xs rounded-xl bg-red-600 text-white text-xs px-3 py-2">{error}</div>}
       {on && live && <div className="max-w-sm truncate rounded-xl bg-black/70 text-white/80 text-xs px-3 py-1.5 italic">“{live}”</div>}
+      {on && (
+        <div className={`rounded-xl text-xs px-3 py-1.5 transition-colors ${flash ? 'bg-amber-500 text-black' : 'bg-black/60 text-white/80'}`}>
+          {flash ? `Filler: ${flash}` : Object.keys(liveFillers).length ? `Fillers so far: ${Object.entries(liveFillers).map(([k, v]) => `${k} ×${v}`).join(' · ')}` : 'No filler words yet 👍'}
+        </div>
+      )}
+      {!on && presenters.length > 1 && onSolo && (
+        <select
+          value={solo || ''}
+          onChange={(e) => onSolo(e.target.value || null)}
+          className="rounded-xl bg-black/60 text-white text-xs px-2 py-1.5 border border-white/20 backdrop-blur"
+          title="Practise only your part: the other members' slides are skipped"
+        >
+          <option value="">Whole group</option>
+          {presenters.map((p) => (
+            <option key={p} value={p}>
+              Only {p}'s part
+            </option>
+          ))}
+        </select>
+      )}
       {!Rec ? (
         <div className="rounded-2xl bg-black/60 text-white/80 text-xs px-3 py-2" title="Voice practice needs Chrome, Edge or Safari">
           🎙 Voice practice needs Chrome, Edge or Safari

@@ -53,3 +53,22 @@ export const TalkTimer: React.FC<{ minutes?: number; index: number; total: numbe
     </div>
   );
 };
+
+/**
+ * Group mode: a coloured tab on the side of the slide showing whose part it is,
+ * so the class (and the group) can see the split at a glance.
+ */
+export const PresenterTab: React.FC<{ name?: string; color: string; part?: number; parts?: number; mode?: 'fixed' | 'absolute' }> = ({ name, color, part, parts, mode = 'fixed' }) => {
+  if (!name) return null;
+  return (
+    <div
+      className={`${mode} right-0 top-1/2 -translate-y-1/2 z-[55] pointer-events-none flex items-center`}
+      style={{ writingMode: 'vertical-rl' as any }}
+    >
+      <div className="rounded-l-xl px-1.5 py-3 text-white text-[11px] font-semibold tracking-wide shadow-lg flex items-center gap-2" style={{ background: color }}>
+        <span>{name}</span>
+        {part && parts ? <span className="opacity-80 font-normal">Part {part}/{parts}</span> : null}
+      </div>
+    </div>
+  );
+};

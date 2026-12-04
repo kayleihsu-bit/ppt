@@ -2,6 +2,7 @@ import React from 'react';
 import { Slide, SlideLayout, ThemeConfig, DeckStyle, DeckBrand } from '../types/presentation';
 import { StyledSlide } from './StyledSlide';
 import { SourcesSlide } from './SourcesSlide';
+import { presenterList, presenterColor } from '../utils/group';
 import { EconSlide } from './EconSlide';
 import { getResolved } from '../data/themes';
 import {
@@ -248,6 +249,7 @@ export const SlideSidebar: React.FC<SlideSidebarProps> = ({
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {slides.map((slide, idx) => {
           const isActive = idx === activeSlideIndex;
+          const who = slide.presenter ? presenterColor(slide.presenter, presenterList(slides)) : null;
 
           return (
             <div
@@ -258,6 +260,7 @@ export const SlideSidebar: React.FC<SlideSidebarProps> = ({
                   ? 'bg-white border-amber-400 shadow-md ring-2 ring-amber-200/50'
                   : 'bg-white/70 border-stone-200/70 hover:border-stone-300 hover:bg-white'
               }`}
+              style={who ? { boxShadow: `inset 4px 0 0 ${who}` } : undefined}
             >
               {/* Slide Number Badge */}
               <div className="flex items-center justify-between text-[11px] font-sans mb-1.5">
@@ -270,7 +273,12 @@ export const SlideSidebar: React.FC<SlideSidebarProps> = ({
                 </span>
                 <span className="text-stone-400 capitalize text-[10px] truncate max-w-[100px]">
                   {LAYOUT_NAMES[slide.layout] || slide.layout.replace(/-/g, ' ')}
-                  {slide.presenter ? ` · ${slide.presenter}` : ''}
+                  {slide.presenter ? (
+                    <span style={{ color: who || undefined }} className="font-semibold">
+                      {' '}
+                      · {slide.presenter}
+                    </span>
+                  ) : null}
                 </span>
               </div>
 

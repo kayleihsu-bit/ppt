@@ -1,5 +1,6 @@
 // The deck-writing pipeline: understand the prompt -> plan every slide -> write -> normalise.
 // Kept separate from server.ts so the steps are easy to read and change.
+import { rubricMinutes } from '../src/utils/group.ts';
 import { ECON_GRAPH_TYPES, normaliseEconGraph, guessEconGraph } from '../src/utils/econGraphs.ts';
 import {
   analyzePromptLocally,
@@ -185,10 +186,13 @@ Return JSON:
   } else if (selectorCount) {
     slideCount = clampSlides(selectorCount);
     slideCountSource = 'selector';
-  } else if (extras.talkMinutes || local.talkMinutes) {
+  } else if (extras.talkMinutes || local.talkMinutes || rubricMinutes(extras.rubric || '')) {
     // "a 7-10 minute presentation": about one slide per minute
-    slideCount = slidesForMinutes(Number(extras.talkMinutes || local.talkMinutes));
+    slideCount = slidesForMinutes(Number(extras.talkMinutes || local.talkMinutes || rubricMinutes(extras.rubric || '')?.minutes));
     slideCountSource = 'talk';
+    // Group talks: a multiple of the group size, so everyone presents the same number of slides
+    const m = (extras.presenters || []).filter((p) => String(p).trim()).length;
+    if (m > 1) slideCount = Math.max(m, Math.min(MAX_SLIDES - (MAX_SLIDES % m), Math.round(slideCount / m) * m));
   } else if (headings.length) {
     slideCount = headings.length;
     slideCountSource = 'prompt';
@@ -265,7 +269,7 @@ Return JSON:
     unplaced,
     formatRequests,
     rubricCriteria: extras.rubric && Array.isArray(gem.rubricCriteria) ? gem.rubricCriteria.map((c: any) => String(c).trim().slice(0, 120)).filter(Boolean).slice(0, 10) : [],
-    talkMinutes: Number(extras.talkMinutes) > 0 ? Number(extras.talkMinutes) : local.talkMinutes,
+    talkMinutes: Number(extras.talkMinutes) > 0 ? Number(extras.talkMinutes) : local.talkMinutes || rubricMinutes(extras.rubric || '')?.minutes || null,
     presenters: (extras.presenters || []).map((p) => String(p).trim().slice(0, 40)).filter(Boolean).slice(0, 8),
   };
 }
@@ -481,10 +485,14 @@ function chunkPrompt(req: DeckRequirements, bp: Blueprint, userPrompt: string, s
     const presenter = req.presenters.length ? presenterFor(start + k, req.slideCount, req.presenters) : null;
     return `- Slide ${n}: format "${s.kind}"; ${titleRule}.\n    Point to make: ${s.angle || 'extend the story logically'}\n    Format rules: ${KIND_RULES[s.kind]}${
       s.rubric?.length ? `\n    MUST clearly satisfy these marking criteria: ${s.rubric.join('; ')}` : ''
-    }${presenter ? `\n    Presenter: ${presenter.name}${presenter.handoffTo ? ` (last slide of their part: end the notes by handing over to ${presenter.handoffTo})` : ''}${presenter.first ? ' (first slide of the talk: they briefly introduce the group)' : ''}` : ''}`;
+    }${presenter ? `\n    Presenter: ${presenter.name}${req.talkMinutes && groupSize > 1 ? ` (speaker notes ≈ ${wordsFor(presenter.name)} words, so every member speaks ~${(req.talkMinutes / groupSize).toFixed(1)} min)` : ''}${presenter.handoffTo ? ` (last slide of their part: end the notes by handing over to ${presenter.handoffTo})` : ''}${presenter.first ? ' (first slide of the talk: they briefly introduce the group)' : ''}` : ''}`;
   });
-  // Speaker notes sized to the talk length (people speak about 130 words a minute)
+  // Speaker notes sized to the talk length (people speak about 130 words a minute).
+  // In a group, each member gets the same TIME, however many slides they have.
   const notesWords = req.talkMinutes ? Math.max(25, Math.round((req.talkMinutes * 130) / req.slideCount)) : 0;
+  const groupSize = Math.min(req.presenters.length, req.slideCount);
+  const slidesOf = (name: string) => Array.from({ length: req.slideCount }, (_, i) => presenterFor(i, req.slideCount, req.presenters).name).filter((n) => n === name).length;
+  const wordsFor = (name?: string) => (req.talkMinutes && name && groupSize > 1 ? Math.max(25, Math.round((req.talkMinutes / groupSize) * 130 / Math.max(1, slidesOf(name)))) : notesWords);
 
   return `You are an expert presentation writer creating slides for a ${req.slideCount}-slide deck.
 
@@ -741,6 +749,14 @@ export function buildChecks(req: DeckRequirements, slides: any[], bp?: Blueprint
     const used = [...new Set(slides.map((s) => s.presenter).filter(Boolean))];
     checks.push({ label: `Split between ${used.join(', ')}`, passed: used.length === Math.min(req.presenters.length, slides.length) });
   }
+  // "Words per slide" (most rubrics mark down text-heavy slides)
+  const onScreen = (s: any) =>
+    [s.title, s.subtitle, s.content, ...(s.bulletPoints || []).flatMap((b: any) => [b.title, b.desc]), ...(s.metrics || []).flatMap((m: any) => [m.label, m.value]), ...(s.columns || []).flatMap((c: any) => [c.heading, ...(c.points || [])])]
+      .join(' ')
+      .split(/\s+/)
+      .filter(Boolean).length;
+  const wordy = slides.map((s, i) => ({ n: i + 1, w: onScreen(s) })).filter((x) => x.w > 60);
+  checks.push({ label: wordy.length ? `Text-heavy: slide ${wordy.map((x) => `${x.n} (${x.w} words)`).join(', ')} — trim before presenting` : 'Every slide is ≤ 60 words, so you explain instead of reading', passed: !wordy.length });
   const formatsUsed = new Set(slides.map((s) => s.kind)).size;
   checks.push({ label: `${formatsUsed} different slide formats used`, passed: slides.length < 4 || formatsUsed >= Math.min(4, slides.length - 1) });
   const withPhotos = slides.filter((s) => s.imageUrl && s.imageSource !== 'Library').length;

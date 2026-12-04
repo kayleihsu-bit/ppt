@@ -6,7 +6,8 @@ import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { PresentationDeck, ThemeConfig } from '../types/presentation';
 import { StyledSlide } from './StyledSlide';
-import { TalkTimer } from './SlideExtras';
+import { TalkTimer, PresenterTab } from './SlideExtras';
+import { presenterList, presenterColor, memberSlides, stepSlide } from '../utils/group';
 import { PracticeCoach } from './PracticeCoach';
 
 interface Props {
@@ -21,8 +22,11 @@ export const StyledPresenter: React.FC<Props> = ({ deck, theme, initialSlideInde
   const [dir, setDir] = useState(1);
   const [showUi, setShowUi] = useState(true);
   const style = deck.style === 'showcase' ? 'showcase' : deck.style === 'morph' ? 'morph' : 'cinematic';
+  // "Practise my part only": skip the other members' slides
+  const [solo, setSolo] = useState<string | null>(null);
+  const members = presenterList(deck.slides, deck.presenters);
   const go = (n: number) => {
-    const next = Math.max(0, Math.min(deck.slides.length - 1, n));
+    const next = n === i ? i : stepSlide(deck.slides, i, n > i ? 1 : -1, solo);
     if (next === i) return;
     setDir(next > i ? 1 : -1);
     setI(next);
@@ -93,9 +97,32 @@ export const StyledPresenter: React.FC<Props> = ({ deck, theme, initialSlideInde
       </div>
 
       {/* Practice timer + who's presenting (group mode) */}
-      <TalkTimer minutes={deck.talkMinutes} index={i} total={deck.slides.length} presenter={deck.slides[i].presenter} corner="top-left" />
+      {(() => {
+        const mine = solo ? memberSlides(deck.slides, solo) : [];
+        return solo ? (
+          <TalkTimer key={solo} minutes={deck.talkMinutes ? deck.talkMinutes / Math.max(1, members.length) : undefined} index={Math.max(0, mine.indexOf(i))} total={mine.length || 1} presenter={solo} corner="top-left" />
+        ) : (
+          <TalkTimer minutes={deck.talkMinutes} index={i} total={deck.slides.length} presenter={deck.slides[i].presenter} corner="top-left" />
+        );
+      })()}
+      {/* Whose part this is (group mode) */}
+      <PresenterTab name={deck.slides[i].presenter} color={presenterColor(deck.slides[i].presenter, members)} part={members.indexOf(deck.slides[i].presenter || '') + 1} parts={members.length} />
       {/* Voice-only rehearsal coach */}
-      <PracticeCoach slides={deck.slides} index={i} talkMinutes={deck.talkMinutes} />
+      <PracticeCoach
+        slides={deck.slides}
+        index={i}
+        talkMinutes={deck.talkMinutes}
+        presenters={members}
+        solo={solo}
+        onSolo={(name) => {
+          setSolo(name);
+          const first = name ? memberSlides(deck.slides, name)[0] : undefined;
+          if (first !== undefined && first !== i) {
+            setDir(first > i ? 1 : -1);
+            setI(first);
+          }
+        }}
+      />
 
       {/* Controls */}
       <div

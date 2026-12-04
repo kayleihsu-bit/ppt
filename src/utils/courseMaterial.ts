@@ -232,3 +232,14 @@ export function prepareMaterial(materials: MaterialFile[], opts: { hide: string;
   });
   return { files, removed, replacedNames: [...replacedNames], kept, total };
 }
+
+/** Read a rubric / assignment file (Word or text) into plain text, in the browser. */
+export async function readRubricFile(file: File): Promise<string> {
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  let text = '';
+  if (ext === 'docx') text = await docxText(await file.arrayBuffer());
+  else if (ext === 'txt' || ext === 'md') text = await file.text();
+  else throw new Error('Upload the rubric as a Word (.docx) or text file, or paste it in.');
+  if (!text.trim()) throw new Error(`Couldn't find any text in ${file.name}.`);
+  return scrubPersonalInfo(text.slice(0, 12000)).text;
+}

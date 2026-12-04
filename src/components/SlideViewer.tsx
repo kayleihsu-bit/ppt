@@ -5,6 +5,7 @@ import { ThemeDecor } from './ThemeDecor';
 import { MetricChart } from './MetricChart';
 import { StyledSlide } from './StyledSlide';
 import { SourcesSlide } from './SourcesSlide';
+import { presenterList, presenterColor, memberSlides } from '../utils/group';
 import { EconSlide } from './EconSlide';
 import { ECON_GRAPH_TYPES, guessEconGraph, type EconGraphType } from '../utils/econGraphs';
 import { themeCssVars, getResolved } from '../data/themes';
@@ -373,6 +374,17 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
 
       {/* Main Slide Presentation Stage: 16:9 Aspect Ratio Frame */}
       <div className="flex-1 relative flex items-center justify-center p-3 sm:p-5 overflow-hidden">
+        {/* Group mode: whose part this slide is */}
+        {slide.presenter && deck && (() => {
+          const list = presenterList(deck.slides, deck.presenters);
+          const col = presenterColor(slide.presenter, list);
+          const mine = memberSlides(deck.slides, slide.presenter);
+          return (
+            <div className="absolute right-0 top-1/2 -translate-y-1/2 z-20 rounded-l-xl px-1.5 py-3 text-white text-[11px] font-semibold shadow-md" style={{ background: col, writingMode: 'vertical-rl' as any }}>
+              {slide.presenter} · slides {mine[0] + 1}–{mine[mine.length - 1] + 1}
+            </div>
+          );
+        })()}
         {slide.layout === 'econ-graph' ? (
           <div className="w-full max-w-5xl space-y-2">
             <div className="rounded-2xl overflow-hidden shadow-xl border border-stone-200/90">
