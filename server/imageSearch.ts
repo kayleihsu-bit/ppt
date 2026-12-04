@@ -13,6 +13,8 @@ export interface ImageResult {
   link?: string;
   width?: number;
   height?: number;
+  /** Keywords the photo site attached to the photo (used to check it matches the slide) */
+  tags?: string[];
 }
 
 const UA = 'VividDeck/1.0 (student presentation generator; Google AI Studio app)';
@@ -86,6 +88,7 @@ async function searchUnsplash(q: string, n: number): Promise<ImageResult[]> {
     link: p.links?.html,
     width: p.width,
     height: p.height,
+    tags: (p.tags || []).map((t: any) => String(t?.title || '')).filter(Boolean),
   }));
 }
 
@@ -104,6 +107,7 @@ async function searchOpenverse(q: string, n: number): Promise<ImageResult[]> {
       link: p.foreign_landing_url,
       width: p.width,
       height: p.height,
+      tags: (p.tags || []).map((t: any) => String(t?.name || '')).filter(Boolean).slice(0, 15),
     }));
 }
 
@@ -180,14 +184,19 @@ export async function searchImages(rawQuery: string, count = 12): Promise<ImageR
     }
   };
 
-  for (const [name, fn] of providers) {
-    if (out.length >= count) break;
+  // Ask the main libraries at the same time (more variety), then put the best matches first
+  const first = await Promise.allSettled(providers.slice(0, 3).map(([, fn]) => fn(q, count)));
+  first.forEach((r, k) => (r.status === 'fulfilled' ? add(r.value) : console.warn(`[images] ${providers[k][0]} search failed for "${q}":`, (r.reason as any)?.message || r.reason)));
+  if (out.length < count) {
     try {
-      add(await fn(q, count));
+      add(await searchWikimedia(q, count));
     } catch (err: any) {
-      console.warn(`[images] ${name} search failed for "${q}":`, err?.message || err);
+      console.warn(`[images] wikimedia search failed for "${q}":`, err?.message || err);
     }
   }
+  const ranked = out.map((r, k) => ({ r, s: matchScore(r, q, '', k, out.length) })).sort((a, b) => b.s - a.s).map((x) => x.r);
+  out.length = 0;
+  out.push(...ranked);
   // Retry with a shorter query if nothing came back
   if (out.length === 0) {
     const shorter = simplifyQuery(q, 2);
@@ -212,44 +221,107 @@ export async function searchImages(rawQuery: string, count = 12): Promise<ImageR
   return results;
 }
 
+// ---------------------------------------------------------------- matching photos to slides
+const stem = (w: string) => w.replace(/(ies)$/, 'y').replace(/(ing|ed|es|s)$/, '').slice(0, 7);
+const wordsOf = (s: string) =>
+  new Set(
+    (s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, ' ')
+      .split(/[\s-]+/)
+      .filter((w) => w.length > 2 && !STOP_WORDS.has(w))
+      .map(stem)
+  );
+
+/**
+ * How well a photo matches a slide, from the photo's description and tags.
+ * Subject words (the photo query / visual subject) count most, then the slide's title and text.
+ */
+export function matchScore(photo: ImageResult, subject: string, context: string, rank: number, of: number): number {
+  const hay = wordsOf(`${photo.alt} ${(photo.tags || []).join(' ')}`);
+  const subj = [...wordsOf(subject)];
+  const ctx = [...wordsOf(context)].filter((w) => !subj.includes(w));
+  const subjHits = subj.filter((w) => hay.has(w)).length;
+  const ctxHits = ctx.filter((w) => hay.has(w)).length;
+  let score = subj.length ? (subjHits / subj.length) * 6 : 0;
+  score += Math.min(ctxHits, 4) * 0.6;
+  score += (1 - rank / Math.max(1, of)) * 0.8; // the photo site's own relevance order
+  if (photo.source === 'Unsplash') score += 0.6; // usually the best-looking photos
+  if (photo.width && photo.height && photo.width / photo.height < 1.2) score -= 1; // not landscape
+  if (photo.width && photo.width < 1000) score -= 0.8; // too small for a full slide
+  return score;
+}
+
 /** Pick one unique, relevant photo per slide (no photo is reused within a deck). */
 export async function resolveDeckImages(
-  slides: { title: string; eyebrow?: string; content?: string; imageSearchQuery?: string; visualSubject?: string }[],
+  slides: { title: string; eyebrow?: string; content?: string; imageSearchQuery?: string; visualSubject?: string; bulletPoints?: { title?: string }[] }[],
   topic: string
 ): Promise<(ImageResult & { caption: string })[]> {
   const queries = slides.map((s) => s.imageSearchQuery || s.visualSubject || `${s.title} ${topic}`);
 
-  // Search in parallel, 4 at a time
+  // Gather candidates from several photo libraries for variety, 3 slides at a time
   const candidates: ImageResult[][] = new Array(slides.length).fill(null).map(() => []);
   let next = 0;
+  const gather = async (i: number) => {
+    const q = simplifyQuery(queries[i]) || queries[i];
+    const seen = new Set<string>();
+    const out: ImageResult[] = [];
+    const add = (list: ImageResult[]) => list.forEach((r) => r.url && !seen.has(r.url) && (seen.add(r.url), out.push(r)));
+    const tries: [string, Promise<ImageResult[]>][] = [
+      ['unsplash', searchUnsplash(q, 15)],
+      ['openverse', searchOpenverse(q, 8)],
+      ['pexels', searchPexels(q, 10)],
+    ];
+    const settled = await Promise.allSettled(tries.map((t) => t[1]));
+    settled.forEach((r, k) => (r.status === 'fulfilled' ? add(r.value) : console.warn(`[images] ${tries[k][0]} failed for "${q}":`, (r.reason as any)?.message || r.reason)));
+    if (out.length < 4) {
+      // Fewer words, then Wikimedia, then the slide title
+      const shorter = simplifyQuery(q, 2);
+      if (shorter && shorter !== q) await searchUnsplash(shorter, 12).then(add).catch(() => {});
+      if (out.length < 4) await searchWikimedia(q, 8).then(add).catch(() => {});
+      if (out.length < 2 && slides[i].title) await searchImages(`${slides[i].title} ${simplifyQuery(topic, 2)}`, 6).then(add).catch(() => {});
+    }
+    return out;
+  };
   const worker = async () => {
     while (next < slides.length) {
       const i = next++;
       try {
-        candidates[i] = await searchImages(queries[i], 8);
-        if (candidates[i].length < 2 && slides[i].title) {
-          candidates[i] = candidates[i].concat(await searchImages(`${slides[i].title} ${simplifyQuery(topic, 2)}`, 6));
-        }
+        candidates[i] = await gather(i);
       } catch {
         candidates[i] = [];
       }
     }
   };
-  await Promise.all([worker(), worker(), worker(), worker()]);
+  await Promise.all([worker(), worker(), worker()]);
 
+  // Best match first; the most specific slides choose first so they get their best photo
   const used = new Set<string>();
-  return slides.map((s, i) => {
-    const pick = candidates[i].find((c) => !used.has(c.url) && c.source !== 'Library');
-    if (pick) {
-      used.add(pick.url);
-      return { ...pick, caption: pick.alt };
+  const picks: ((ImageResult & { caption: string }) | null)[] = new Array(slides.length).fill(null);
+  const scored = slides.map((s, i) => {
+    const subject = `${queries[i]} ${s.visualSubject || ''}`;
+    const context = `${s.title} ${s.eyebrow || ''} ${(s.bulletPoints || []).map((b) => b.title || '').join(' ')} ${topic}`;
+    const list = candidates[i]
+      .filter((c) => c.source !== 'Library')
+      .map((c, r) => ({ c, score: matchScore(c, subject, context, r, candidates[i].length) }))
+      .sort((a, b) => b.score - a.score);
+    return { i, list };
+  });
+  scored.sort((a, b) => (b.list[0]?.score || 0) - (a.list[0]?.score || 0));
+  for (const { i, list } of scored) {
+    const best = list.find((x) => !used.has(x.c.url));
+    if (best) {
+      used.add(best.c.url);
+      picks[i] = { ...best.c, caption: best.c.alt };
     }
+  }
+  return slides.map((s, i) => {
+    if (picks[i]) return picks[i]!;
     const lib = getStockImageForSlide(s.title || '', s.eyebrow || '', s.content || '', i, undefined, queries[i], s.visualSubject, used);
     used.add(lib.url);
     return { url: lib.url, thumb: lib.url, alt: lib.alt, caption: lib.caption, credit: 'Unsplash (built-in library)', source: 'Library' };
   });
 }
-
 
 /**
  * Find a real logo for a brand/company/organisation.

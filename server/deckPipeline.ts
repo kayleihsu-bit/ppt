@@ -23,13 +23,13 @@ export const STYLE_RULES: Record<DeckStyle, { plan: string; write: string }> = {
   cinematic: {
     plan: `STYLE: CINEMATIC — like a movie trailer or Apple keynote. Every slide is a full-screen dramatic photo with very little text on top.
 - Prefer formats: hero, statement, story, metrics (big headline numbers like "12K+", "98%"), timeline. Use comparison/grid only if the user asked.
-- "imageSearchQuery" must describe a DRAMATIC, wide, atmospheric photo: aerial views, night lights, close-ups, moody lighting, landscapes (e.g. "cargo ship aerial ocean", "city lights night aerial", "coffee beans dark closeup").`,
+- "imageSearchQuery" must first name the slide's CONCRETE subject (the thing the slide is about), then optionally one mood word: e.g. "cargo ship port aerial", "barista latte art closeup", "students lecture hall". Never just a mood or a landscape that isn't about the slide.`,
     write: `STYLE: CINEMATIC. Write like a movie trailer: titles 2-5 powerful words; content max 25 words; bullets max 3 with 2-4 word titles and one short line each; metric values short and punchy ("12K+", "45+", "98%", "$400B"). On "hero" slides give 2 bulletPoints (short labels like "Global Reach" with one line) and 3 headline metrics. No long sentences anywhere.`,
   },
   showcase: {
     plan: `STYLE: SHOWCASE — like a premium product website (Apple, Nike, a design studio). Bold minimal headlines, one hero subject per slide, a colour panel with specs.
 - Prefer formats: hero, story, metrics (shown as spec lists: "Weight / 1.2 kg", "Price / $375"), grid, comparison.
-- "imageSearchQuery" must describe ONE clear subject on a plain, clean background, studio-lit (e.g. "black backpack studio grey background", "espresso cup white background", "electric car studio"). Avoid busy scenes.`,
+- "imageSearchQuery" must name ONE concrete subject from THIS slide, ideally on a clean background (e.g. "black backpack studio", "espresso cup white background", "electric car studio"). The subject must match the slide's content.`,
     write: `STYLE: SHOWCASE. Write like a premium product page: titles 3-6 words, bold and confident; wrap the ONE most important word of each title in *asterisks* so it is highlighted (e.g. "Create your *own* backpack"). On "hero" slides the title is 2-4 short words (e.g. "New Style Arnold"). "subtitle" = short product-style name or label (2-4 words). content max 30 words. bulletPoints titles 1-3 words (they look like buttons/labels). metrics are specs: label = what it is, value = short figure.`,
   },
   morph: {
@@ -341,7 +341,7 @@ PLANNING RULES:
 4. "angle": one sentence saying the specific point THIS slide makes. No two slides may make the same point. Be concrete (names, numbers, places, examples), never vague.
 5. "title" for free slides: a specific, punchy headline that states the point (e.g. "Drip Brews 4x More Cups per Hour"), not a label like "Overview" or "Key Points".
 6. Slide 1 opens the story with a hook; the last slide lands it (a takeaway, call to action or big statement).
-7. "imageSearchQuery": 2-5 plain words for a stock photo that shows THIS slide's subject (e.g. "barista pouring espresso shot").
+7. "imageSearchQuery": 2-5 plain words for a stock photo that shows THIS slide's specific subject — a concrete thing, person, place or action from the slide, not an abstract idea (e.g. "barista pouring espresso shot", not "success growth"). Every slide's photo should be different.
 ${pickTheme ? `8. "themeId": pick the ONE theme whose colours and mood best match the topic${req.colourHint ? ` and the user's look ("${req.colourHint}")` : ''} (think about the subject's REAL colours: coffee -> warm browns/cream, ocean -> blues, forest/nature -> greens, tech -> dark neon, luxury -> black & gold, kids -> playful, history/school -> academic; never pink for a topic that isn't pink). Themes: ${themeMenu(style)}\n` : ''}
 BRAND: if the topic is about a specific company, product, organisation, school, team or country, give its exact name and official website domain (e.g. {"name": "McDonald's", "domain": "mcdonalds.com", "isBrand": true}); otherwise {"name": "<short topic name>", "domain": null, "isBrand": false}. Also pick "icon" from: ${BRAND_ICONS.join(', ')} — the one that best represents the topic.
 ${req.rubricCriteria.length ? `ASSIGNMENT RUBRIC — the user is graded on these, so EVERY criterion must be clearly covered by at least one slide (plan a slide for it if needed):
@@ -508,7 +508,7 @@ ${STYLE_RULES[style].write ? `${STYLE_RULES[style].write}
 5. Never present invented numbers as exact facts; add "est." to the trend for estimates.
 6. Only fill the fields the slide's format needs; leave the others empty ([] or "").
 7. "speakerNotes": ${notesWords ? `about ${notesWords} words per slide (the whole talk must last about ${req.talkMinutes} minutes, ~${Math.round((notesWords / 130) * 60)} seconds per slide)` : '2-4 natural sentences'} the presenter can say out loud, adding something NOT already on the slide.${req.presenters.length ? ' Write them in the first person for that slide\'s presenter.' : ''}
-8. "imageSearchQuery": 2-5 plain words a stock photo site would understand, showing THIS slide's subject.
+8. "imageSearchQuery": 2-5 plain words a stock photo site would understand, naming a CONCRETE thing, person, place or action from THIS slide (not an abstract idea like "strategy" or "success").
 
 Respond ONLY with JSON:
 {
