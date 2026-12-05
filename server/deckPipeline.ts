@@ -479,6 +479,12 @@ function chunkPrompt(req: DeckRequirements, bp: Blueprint, userPrompt: string, s
   const outline = bp.slides
     .map((s, i) => `  ${i + 1}. [${s.kind}] ${s.title ? `"${s.title}"` : '(title: you choose)'}${s.angle ? ` — ${s.angle}` : ''}`)
     .join('\n');
+  // Speaker notes sized to the talk length (people speak about 130 words a minute).
+  // In a group, each member gets the same TIME, however many slides they have.
+  const notesWords = req.talkMinutes ? Math.max(25, Math.round((req.talkMinutes * 130) / req.slideCount)) : 0;
+  const groupSize = Math.min(req.presenters.length, req.slideCount);
+  const slidesOf = (name: string) => Array.from({ length: req.slideCount }, (_, i) => presenterFor(i, req.slideCount, req.presenters).name).filter((n) => n === name).length;
+  const wordsFor = (name?: string) => (req.talkMinutes && name && groupSize > 1 ? Math.max(25, Math.round((req.talkMinutes / groupSize) * 130 / Math.max(1, slidesOf(name)))) : notesWords);
   const wanted = bp.slides.slice(start, end).map((s, k) => {
     const n = start + k + 1;
     const titleRule = req.plan[start + k] ? `title MUST be exactly "${req.plan[start + k]}"` : s.title ? `title: "${s.title}" (you may sharpen it)` : 'you choose a punchy, specific title';
@@ -487,12 +493,6 @@ function chunkPrompt(req: DeckRequirements, bp: Blueprint, userPrompt: string, s
       s.rubric?.length ? `\n    MUST clearly satisfy these marking criteria: ${s.rubric.join('; ')}` : ''
     }${presenter ? `\n    Presenter: ${presenter.name}${req.talkMinutes && groupSize > 1 ? ` (speaker notes ≈ ${wordsFor(presenter.name)} words, so every member speaks ~${(req.talkMinutes / groupSize).toFixed(1)} min)` : ''}${presenter.handoffTo ? ` (last slide of their part: end the notes by handing over to ${presenter.handoffTo})` : ''}${presenter.first ? ' (first slide of the talk: they briefly introduce the group)' : ''}` : ''}`;
   });
-  // Speaker notes sized to the talk length (people speak about 130 words a minute).
-  // In a group, each member gets the same TIME, however many slides they have.
-  const notesWords = req.talkMinutes ? Math.max(25, Math.round((req.talkMinutes * 130) / req.slideCount)) : 0;
-  const groupSize = Math.min(req.presenters.length, req.slideCount);
-  const slidesOf = (name: string) => Array.from({ length: req.slideCount }, (_, i) => presenterFor(i, req.slideCount, req.presenters).name).filter((n) => n === name).length;
-  const wordsFor = (name?: string) => (req.talkMinutes && name && groupSize > 1 ? Math.max(25, Math.round((req.talkMinutes / groupSize) * 130 / Math.max(1, slidesOf(name)))) : notesWords);
 
   return `You are an expert presentation writer creating slides for a ${req.slideCount}-slide deck.
 
