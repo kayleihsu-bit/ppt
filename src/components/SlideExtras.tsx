@@ -23,18 +23,18 @@ export const TalkTimer: React.FC<{ minutes?: number; index: number; total: numbe
   const expected = target * ((index + 1) / Math.max(1, total));
   const startOfSlide = target * (index / Math.max(1, total));
   let pace = '';
-  let colour = '#34d399';
+  let colour = '#059669';
   if (minutes) {
-    if (elapsed > target) (pace = 'over time'), (colour = '#f87171');
-    else if (elapsed > expected + 15) (pace = 'behind — speed up'), (colour = '#fbbf24');
-    else if (elapsed < startOfSlide - 30) (pace = 'ahead — slow down'), (colour = '#60a5fa');
+    if (elapsed > target) (pace = 'over time'), (colour = '#DC2626');
+    else if (elapsed > expected + 15) (pace = 'behind — speed up'), (colour = '#D97706');
+    else if (elapsed < startOfSlide - 30) (pace = 'ahead — slow down'), (colour = '#2563EB');
     else pace = 'on pace';
   }
 
   return (
     <div
-      className={`fixed left-4 ${corner === 'top-left' ? 'top-4' : 'bottom-4'} z-[60] flex items-center gap-3 px-3 py-2 rounded-2xl text-white text-xs font-mono shadow-lg pointer-events-none`}
-      style={{ background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(8px)' }}
+      className={`fixed left-4 ${corner === 'top-left' ? 'top-4' : 'bottom-4'} z-[60] flex items-center gap-3 px-3 py-2 rounded-2xl text-stone-900 text-sm font-mono shadow-lg border border-stone-200 pointer-events-none`}
+      style={{ background: '#ffffff' }}
     >
       {presenter && (
         <span className="flex items-center gap-1.5 font-sans font-semibold">

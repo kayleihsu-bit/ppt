@@ -149,7 +149,7 @@ export const PracticeCoach: React.FC<Props> = ({ slides, index, talkMinutes, bot
     };
     r.onerror = (e: any) => {
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        setError('Microphone access was blocked. Allow the mic for this site and try again.');
+        setError(window.self !== window.top ? 'The microphone is blocked inside this preview window. Open the app in its own tab, allow the microphone, and try again.' : 'Microphone access was blocked. Click the icon left of the web address, allow Microphone, and try again.');
         wantOn.current = false;
         setOn(false);
       }
@@ -322,9 +322,9 @@ export const PracticeCoach: React.FC<Props> = ({ slides, index, talkMinutes, bot
   return (
     <div className="fixed right-4 z-[70] flex flex-col items-end gap-2" style={{ bottom }} onClick={stopClicks} onMouseMove={stopClicks} onKeyDown={stopClicks}>
       {error && <div className="max-w-xs rounded-xl bg-red-600 text-white text-xs px-3 py-2">{error}</div>}
-      {on && live && <div className="max-w-sm truncate rounded-xl bg-black/70 text-white/80 text-xs px-3 py-1.5 italic">“{live}”</div>}
+      {on && live && <div className="max-w-sm truncate rounded-xl bg-white text-stone-900 text-sm px-3 py-1.5 italic shadow-lg border border-stone-200">“{live}”</div>}
       {on && (
-        <div className={`rounded-xl text-xs px-3 py-1.5 transition-colors ${flash ? 'bg-amber-500 text-black' : 'bg-black/60 text-white/80'}`}>
+        <div className={`rounded-xl text-xs px-3 py-1.5 transition-colors ${flash ? 'bg-amber-400 text-black' : 'bg-white text-stone-900'} shadow-lg border border-stone-200 text-sm`}>
           {flash ? `Filler: ${flash}` : Object.keys(liveFillers).length ? `Fillers so far: ${Object.entries(liveFillers).map(([k, v]) => `${k} ×${v}`).join(' · ')}` : 'No filler words yet 👍'}
         </div>
       )}
@@ -332,7 +332,7 @@ export const PracticeCoach: React.FC<Props> = ({ slides, index, talkMinutes, bot
         <select
           value={solo || ''}
           onChange={(e) => onSolo(e.target.value || null)}
-          className="rounded-xl bg-black/60 text-white text-xs px-2 py-1.5 border border-white/20 backdrop-blur"
+          className="rounded-xl bg-white text-stone-900 text-xs font-semibold px-2 py-1.5 border border-stone-200 shadow-lg"
           title="Practise only your part: the other members' slides are skipped"
         >
           <option value="">Whole group</option>
@@ -344,7 +344,7 @@ export const PracticeCoach: React.FC<Props> = ({ slides, index, talkMinutes, bot
         </select>
       )}
       {!Rec ? (
-        <div className="rounded-2xl bg-black/60 text-white/80 text-xs px-3 py-2" title="Voice practice needs Chrome, Edge or Safari">
+        <div className="rounded-2xl bg-white text-stone-900 text-xs px-3 py-2 shadow-lg border border-stone-200" title="Voice practice needs Chrome, Edge or Safari">
           🎙 Voice practice needs Chrome, Edge or Safari
         </div>
       ) : on ? (
@@ -355,7 +355,7 @@ export const PracticeCoach: React.FC<Props> = ({ slides, index, talkMinutes, bot
       ) : (
         <button
           onClick={start}
-          className="flex items-center gap-2 rounded-2xl bg-black/60 hover:bg-black/80 text-white text-xs font-semibold px-4 py-2 shadow-lg backdrop-blur"
+          className="flex items-center gap-2 rounded-2xl bg-white hover:bg-stone-100 text-stone-900 text-xs font-semibold px-4 py-2 shadow-lg border border-stone-200"
           title="Rehearse out loud — get pace, filler words and missed points. Nothing is recorded."
         >
           <Mic className="w-4 h-4" /> Practice with voice
